@@ -44,7 +44,13 @@ public final class AlertService extends Service {
         if (worker == null) {
             voice = new ArrivalVoice(this);
             worker = Executors.newSingleThreadScheduledExecutor();
-            worker.scheduleWithFixedDelay(() -> poll(prefs), 0, 25, TimeUnit.SECONDS);
+            worker.scheduleWithFixedDelay(() -> {
+                // A thrown exception cancels all future runs of a periodic task.
+                try { poll(prefs); }
+                catch (RuntimeException ignored) { /* Retry without advancing the cursor. */ }
+                try { AndroidUpdate.get(this).check(false); }
+                catch (RuntimeException ignored) { /* Updates are independent of alerts. */ }
+            }, 0, 25, TimeUnit.SECONDS);
         }
         return START_STICKY;
     }
@@ -52,7 +58,7 @@ public final class AlertService extends Service {
     private void poll(SharedPreferences prefs) {
         String token = prefs.getString(TOKEN, null);
         if (token == null || !prefs.getBoolean(ENABLED, false)) return;
-        AndroidUpdate.get(this).check(false);
+
         try {
             long since = prefs.getLong(CURSOR, 0);
             JSONArray events = VigiaApi.arrivalsAfter(token, since).getJSONArray("events");

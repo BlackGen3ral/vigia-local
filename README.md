@@ -14,7 +14,7 @@ A linha, a área anterior e as credenciais são protegidas pela conta do Windows
 
 ## Android nativo
 
-O aplicativo é instalado por APK no Android 8 ou mais recente. Ative os avisos no app e permita as notificações. Um serviço visível na barra de notificações consulta as chegadas em segundo plano a cada 25 segundos quando o Android permite acesso à rede. Se o sistema encerrar o serviço ou o aparelho reiniciar, reabra o aplicativo. O som segue o canal Chegadas e testes.
+O aplicativo é instalado por APK no Android 8 ou mais recente. Ative os avisos no app e permita as notificações. Um serviço visível na barra de notificações consulta as chegadas em segundo plano a cada 25 segundos quando o Android permite acesso à rede. Após reiniciar o celular ou atualizar o aplicativo, o Vigia tenta retomar os avisos se estiverem ativados e autorizados. Se o Android restringir a inicialização em segundo plano, reabra o aplicativo. O som segue o canal Chegadas e testes.
 
 ## Publicação
 
@@ -31,3 +31,11 @@ Antes de publicar o Worker 1.3.0, aplique apenas migrations/005-directional-coun
 ## Distribuição Android 1.3.1
 
 O workflow prepara o APK assinado e um manifesto SHA-256 com scripts/prepare-android-update.mjs antes de publicar o serviço e o site. Os arquivos gerados ficam ignorados pelo Git em site/android-update.json e site/android-update/. O app consulta /api/android/update e baixa /api/android/apk/vVERSAO pelo próprio endereço do Vigia. Não há requisição ao GitHub no celular ou no atendimento desses endpoints. Para publicação local, execute a preparação antes do deploy. Na primeira instalação da 1.3.1, use o APK direto do site; as próximas versões são baixadas pelo app, com confirmação do instalador Android.
+
+## Reconexão no Windows 1.4.14
+
+Depois de receber vídeo, o Vigia guarda nas configurações protegidas um resumo SHA-256 do identificador anunciado pelo gravador Intelbras no desafio RTSP compatível. Se o endereço deixar de responder ou apresentar outro identificador, o app verifica até oito endereços antes e oito depois na mesma faixa /24, na porta configurada, sem enviar credenciais nessa busca. O identificador ajuda a encontrar o equipamento e pode ser imitado. Use uma rede de confiança.
+
+O IP novo é salvo depois do primeiro quadro. A linha de entrada é mantida e as prévias seguem a nova conexão. As tentativas de vídeo chegam a intervalos de 30 segundos e a busca de endereços se repete após pelo menos um minuto enquanto o gravador estiver ausente. Gravadores sem identificador compatível usam o IP configurado. Para mudanças fora da faixa, atualize o IP manualmente ou reserve o endereço do gravador no DHCP.
+
+Execute os testes com dotnet run --project tests/Recovery e dotnet run --project tests/Tracking.

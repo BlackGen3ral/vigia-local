@@ -79,14 +79,14 @@ public partial class CameraView : UserControl
         if (gallery == enabled)
         {
             if (enabled && activeSettings is { } current && int.TryParse(current.Channel, out int currentEntrance))
-                StartGrid(current, currentEntrance);
+                StartGrid(currentEntrance);
             return;
         }
         gallery = enabled;
         UpdatePreviewLayout();
         GalleryTestButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         if (enabled && activeSettings is { } camera && int.TryParse(camera.Channel, out int entrance))
-            StartGrid(camera, entrance);
+            StartGrid(entrance);
         else if (!enabled)
             ShowEntrancePreview();
     }
@@ -95,7 +95,7 @@ public partial class CameraView : UserControl
     {
         if (activeSettings is not CameraSettings camera || !int.TryParse(camera.Channel, out int entrance)) return;
         CameraOptions.Children.Clear();
-        AddOption("Grade 2×2", showGrid && focusedGridChannel is null, () => StartGrid(camera, entrance));
+        AddOption("Grade 2×2", showGrid && focusedGridChannel is null, () => StartGrid(entrance));
         for (int channel = 1; channel <= HouseCameras.Length; channel++)
         {
             int selected = channel;
@@ -104,7 +104,7 @@ public partial class CameraView : UserControl
             AddOption($"CAM {channel} · {HouseCameras[channel - 1]}", current, () =>
             {
                 if (selected == entrance && !showGrid) ShowEntrancePreview();
-                else StartOtherPreview(camera, selected);
+                else StartOtherPreview(selected);
             });
         }
         if (entrance < 1 || entrance > HouseCameras.Length)
@@ -138,7 +138,7 @@ public partial class CameraView : UserControl
         e.Handled = true;
     }
 
-    private void StartOtherPreview(CameraSettings camera, int channel)
+    private void StartOtherPreview(int channel)
     {
         if (!Connected || (!showGrid && otherRequests.Length == 1 && otherRequests[0].Channel == channel)) return;
         if (showGrid && channel >= 1 && channel <= HouseCameras.Length)
@@ -151,7 +151,7 @@ public partial class CameraView : UserControl
         if (PreviewSurface.IsMouseCaptured) PreviewSurface.ReleaseMouseCapture();
         OtherPreview.Visibility = Visibility.Visible;
         ChannelPicker.Content = $"CAM {channel} ▾";
-        StartPreviews(camera, [new PreviewRequest(channel, OtherImage, OtherStatus)]);
+        StartPreviews([new PreviewRequest(channel, OtherImage, OtherStatus)]);
     }
 
     private void ShowEntrancePreview()
@@ -167,7 +167,7 @@ public partial class CameraView : UserControl
         GridPreferenceChanged?.Invoke();
     }
 
-    private void StartGrid(CameraSettings camera, int entrance)
+    private void StartGrid(int entrance)
     {
         if (!Connected) return;
         if (showGrid)
@@ -228,7 +228,7 @@ public partial class CameraView : UserControl
             else
                 feeds.Add(new PreviewRequest(channel, image, status));
         }
-        StartPreviews(camera, feeds.ToArray());
+        StartPreviews(feeds.ToArray());
         SetGridFocus(null);
     }
 
@@ -254,7 +254,7 @@ public partial class CameraView : UserControl
         ChannelPicker.Focus();
     }
 
-    private void StartPreviews(CameraSettings camera, PreviewRequest[] requests)
+    private void StartPreviews(PreviewRequest[] requests)
     {
         var previous = otherTask;
         otherRequests = requests;
@@ -262,13 +262,13 @@ public partial class CameraView : UserControl
         foreach (var request in requests)
         {
             request.Status.Text = $"Conectando à CAM {request.Channel}…";
-            var endpoint = CameraFeed.PreviewEndpoint(camera.Host, camera.Port, request.Channel.ToString(), camera.Login, camera.Password);
-            tasks.Add(RunOtherPreview(endpoint, request, previous));
+
+            tasks.Add(RunOtherPreview(request, previous));
         }
         otherTask = Task.WhenAll(tasks);
     }
 
-    private async Task RunOtherPreview(string? endpoint, PreviewRequest request, Task previous)
+    private async Task RunOtherPreview(PreviewRequest request, Task previous)
     {
         using var cancellation = request.Cancellation;
         var token = cancellation.Token;
@@ -278,6 +278,13 @@ public partial class CameraView : UserControl
         {
             while (!token.IsCancellationRequested)
             {
+                // Only open auxiliary channels after the main stream confirms the recorder.
+                if (!hasVideo || activeSettings is not { } camera)
+                {
+                    await Task.Delay(500, token);
+                    continue;
+                }
+                var endpoint = CameraFeed.PreviewEndpoint(camera.Host, camera.Port, request.Channel.ToString(), camera.Login, camera.Password);
                 bool received = false;
                 try
                 {
@@ -431,13 +438,13 @@ public partial class CameraView : UserControl
             ShowSelectedZone();
         }
         activeSettings = new CameraSettings(Host.Text.Trim(), Port.Text.Trim(), Channel.Text.Trim(),
-            Login.Text.Trim(), Secret.Password, zone, line);
+            Login.Text.Trim(), Secret.Password, zone, line, retry ? activeSettings?.RecorderId : null);
         Secret.Clear();
         using var current = new CancellationTokenSource();
         session = current;
         SetConnectionControls(true);
         if ((PreferGrid || gallery) && int.TryParse(activeSettings.Channel, out int entrance))
-            StartGrid(activeSettings, entrance);
+            StartGrid(entrance);
         ConnectionPanel.Visibility = Visibility.Collapsed;
         RenderSignal("CONECTANDO", "Conectando à câmera", "Aguardando resposta do gravador.", live: false);
         CameraStatus.Text = "Abrindo o vídeo na rede local…";
@@ -447,22 +454,76 @@ public partial class CameraView : UserControl
         refresh.Start();
         try
         {
+            long nextSearch = 0;
+            int failures = 0;
+            int port = int.Parse(activeSettings.Port);
             while (!current.IsCancellationRequested)
             {
                 int frames = 0;
-                await Task.Run(() => CameraFeed.Run(endpoint, () => Volatile.Read(ref line), () => IncludeThumbnail, frame =>
+                var camera = activeSettings;
+                var id = await RecorderLocator.Identify(camera.Host, port, current.Token);
+                string? target = camera.Host;
+                if (camera.RecorderId is { } expected && id != expected)
                 {
-                    frames++;
-                    Interlocked.Exchange(ref latest, frame);
-                }, arrivals.Enqueue, current.Token));
+                    target = null;
+                    CameraStatus.Text = "Procurando o gravador na rede local…";
+                    if (Environment.TickCount64 >= nextSearch)
+                    {
+                        target = await RecorderLocator.Nearby(camera.Host, port, expected, current.Token);
+                        nextSearch = Environment.TickCount64 + 60000;
+                    }
+                }
+                current.Token.ThrowIfCancellationRequested();
+                if (target != null)
+                {
+                    var candidate = camera with { Host = target, RecorderId = camera.RecorderId ?? id };
+                    endpoint = CameraFeed.LocalEndpoint(target, camera.Port, camera.Channel, camera.Login, camera.Password);
+                    try
+                    {
+                        await Task.Run(() => CameraFeed.Run(endpoint!, () => Volatile.Read(ref line), () => IncludeThumbnail, frame =>
+                        {
+                            if (frames++ == 0)
+                            {
+                                Dispatcher.Invoke(() =>
+                                {
+                                    if (current.IsCancellationRequested) return;
+                                    activeSettings = candidate with { Line = line };
+                                    Host.Text = candidate.Host;
+                                    if (camera.Host != candidate.Host && ViewingOther)
+                                    {
+                                        bool grid = showGrid;
+                                        var focus = focusedGridChannel;
+                                        int channel = grid ? 0 : otherRequests[0].Channel;
+                                        StopOtherPreview();
+                                        if (grid)
+                                        {
+                                            StartGrid(int.Parse(candidate.Channel));
+                                            SetGridFocus(focus);
+                                        }
+                                        else StartOtherPreview(channel);
+                                    }
+                                });
+                            }
+                            Interlocked.Exchange(ref latest, frame);
+                        }, arrivals.Enqueue, current.Token), current.Token);
+                    }
+                    catch (Exception ex) when (ex is OpenCvSharp.OpenCVException or IOException or InvalidOperationException)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Falha de vídeo: {ex.GetType().Name}");
+                    }
+                }
                 ShowLatest(updateConnection: false);
                 retry |= frames > 0;
                 if (!retry || current.IsCancellationRequested) break;
                 hasVideo = false;
                 Preview.Source = null;
                 RenderSignal("RECONECTANDO", "Tentando reconectar", "O vídeo voltará quando o gravador responder.", live: false);
-                CameraStatus.Text = "Vídeo interrompido. Tentando reconectar…";
-                await Task.Delay(TimeSpan.FromSeconds(8), current.Token);
+
+                if (frames > 0) { failures = 0; nextSearch = 0; }
+                int seconds = Math.Min(30, 2 << Math.Min(failures++, 4));
+                CameraStatus.Text = target is null ? "Gravador não localizado. Busca automática ativa."
+                    : $"Vídeo interrompido. Nova tentativa em {seconds} s.";
+                await Task.Delay(TimeSpan.FromSeconds(seconds), current.Token);
             }
             CameraStatus.Text = current.IsCancellationRequested ? "Câmera desconectada."
                 : "Vídeo indisponível. Confira a rede, o canal e as credenciais do DVR.";
@@ -489,6 +550,7 @@ public partial class CameraView : UserControl
             hasVideo = false;
             dragStart = null;
             if (PreviewSurface.IsMouseCaptured) PreviewSurface.ReleaseMouseCapture();
+            Secret.Password = activeSettings.Password;
             session = null;
             SetConnectionControls(false);
             RenderSignal("SEM SINAL", "Câmera desconectada", "Conecte o gravador para ver a entrada da loja.", live: false);
