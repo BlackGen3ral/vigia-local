@@ -1,6 +1,7 @@
 using System.IO;
 using System.Collections.Concurrent;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -11,6 +12,7 @@ namespace Vigia;
 
 public partial class CameraView : UserControl
 {
+    private static readonly string[] HouseCameras = ["Entrada da loja", "Garagem", "Piscina", "Área externa"];
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMilliseconds(130) };
     private CancellationTokenSource? session;
     private DoorZone? zone; // Preserve the previous area in saved settings.
@@ -18,7 +20,16 @@ public partial class CameraView : UserControl
     private readonly ConcurrentQueue<CameraArrival> arrivals = new();
     private Point? dragStart;
     private CameraFrame? latest;
+    private PreviewRequest[] otherRequests = [];
+    private bool showGrid;
+    private int? focusedGridChannel;
+    private Task otherTask = Task.CompletedTask;
     private bool hasVideo;
+    private bool compactPreview;
+    private bool previewExpanded;
+    private bool gallery;
+    private bool compactDisplay;
+    private bool ViewingOther => showGrid || otherRequests.Length != 0;
     private int displayedEvents;
     private static readonly Brush LiveSignal = FrozenBrush(39, 74, 60);
     private static readonly Brush OfflineSignal = FrozenBrush(45, 52, 66);
@@ -28,6 +39,11 @@ public partial class CameraView : UserControl
     public bool Monitoring => hasVideo && line?.Valid == true && session?.IsCancellationRequested == false;
     internal event Action<CameraSettings>? SettingsChanged;
     internal event Action<CameraArrival>? Arrival;
+    internal event Action? ExpandRequested;
+    internal event Action? GridPreferenceChanged;
+    internal event Action? MonitorRequested;
+    internal event RoutedEventHandler? TestRequested;
+    internal bool PreferGrid { get; private set; }
     internal volatile bool IncludeThumbnail;
     internal System.Windows.Media.ImageSource? CurrentPreview => Preview.Source;
 
@@ -38,8 +54,9 @@ public partial class CameraView : UserControl
         refresh.Tick += (_, _) => ShowLatest();
     }
 
-    internal void Restore(CameraSettings? settings)
+    internal void Restore(CameraSettings? settings, bool preferGrid)
     {
+        PreferGrid = preferGrid;
         if (settings is null) return;
         activeSettings = settings;
         Host.Text = settings.Host;
@@ -53,6 +70,343 @@ public partial class CameraView : UserControl
     }
 
     internal void Resume() => Connect_Click(this, new RoutedEventArgs());
+
+    private void Expand_Click(object sender, RoutedEventArgs e) => ExpandRequested?.Invoke();
+    private void TestNotice_Click(object sender, RoutedEventArgs e) => TestRequested?.Invoke(sender, e);
+
+    internal void SetGallery(bool enabled)
+    {
+        if (gallery == enabled)
+        {
+            if (enabled && activeSettings is { } current && int.TryParse(current.Channel, out int currentEntrance))
+                StartGrid(current, currentEntrance);
+            return;
+        }
+        gallery = enabled;
+        UpdatePreviewLayout();
+        GalleryTestButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (enabled && activeSettings is { } camera && int.TryParse(camera.Channel, out int entrance))
+            StartGrid(camera, entrance);
+        else if (!enabled)
+            ShowEntrancePreview();
+    }
+
+    private void PickChannel_Click(object sender, RoutedEventArgs e)
+    {
+        if (activeSettings is not CameraSettings camera || !int.TryParse(camera.Channel, out int entrance)) return;
+        CameraOptions.Children.Clear();
+        AddOption("Grade 2×2", showGrid && focusedGridChannel is null, () => StartGrid(camera, entrance));
+        for (int channel = 1; channel <= HouseCameras.Length; channel++)
+        {
+            int selected = channel;
+            bool current = showGrid ? focusedGridChannel == channel :
+                channel == entrance ? !ViewingOther : otherRequests.Length == 1 && otherRequests[0].Channel == channel;
+            AddOption($"CAM {channel} · {HouseCameras[channel - 1]}", current, () =>
+            {
+                if (selected == entrance && !showGrid) ShowEntrancePreview();
+                else StartOtherPreview(camera, selected);
+            });
+        }
+        if (entrance < 1 || entrance > HouseCameras.Length)
+            AddOption($"Entrada da loja · CAM {entrance}", !ViewingOther, ShowEntrancePreview);
+        CameraMenu.IsOpen = true;
+        if (CameraOptions.Children[0] is Button first) first.Focus();
+
+        void AddOption(string label, bool selected, Action action)
+        {
+            var option = new Button { Content = label, Style = (Style)FindResource("CameraOptionButton") };
+            if (selected)
+            {
+                option.Background = (Brush)FindResource("SurfaceRaised");
+                option.Foreground = (Brush)FindResource("Accent");
+            }
+            option.Click += (_, _) =>
+            {
+                CameraMenu.IsOpen = false;
+                action();
+                ChannelPicker.Focus();
+            };
+            CameraOptions.Children.Add(option);
+        }
+    }
+
+    private void CameraMenu_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        CameraMenu.IsOpen = false;
+        ChannelPicker.Focus();
+        e.Handled = true;
+    }
+
+    private void StartOtherPreview(CameraSettings camera, int channel)
+    {
+        if (!Connected || (!showGrid && otherRequests.Length == 1 && otherRequests[0].Channel == channel)) return;
+        if (showGrid && channel >= 1 && channel <= HouseCameras.Length)
+        {
+            SetGridFocus(channel);
+            return;
+        }
+        StopOtherPreview();
+        SetGridPreference(false);
+        if (PreviewSurface.IsMouseCaptured) PreviewSurface.ReleaseMouseCapture();
+        OtherPreview.Visibility = Visibility.Visible;
+        ChannelPicker.Content = $"CAM {channel} ▾";
+        StartPreviews(camera, [new PreviewRequest(channel, OtherImage, OtherStatus)]);
+    }
+
+    private void ShowEntrancePreview()
+    {
+        StopOtherPreview();
+        SetGridPreference(false);
+    }
+
+    private void SetGridPreference(bool enabled)
+    {
+        if (PreferGrid == enabled) return;
+        PreferGrid = enabled;
+        GridPreferenceChanged?.Invoke();
+    }
+
+    private void StartGrid(CameraSettings camera, int entrance)
+    {
+        if (!Connected) return;
+        if (showGrid)
+        {
+            SetGridFocus(null);
+            return;
+        }
+        StopOtherPreview();
+        if (PreviewSurface.IsMouseCaptured) PreviewSurface.ReleaseMouseCapture();
+        showGrid = true;
+        GridPreview.Visibility = Visibility.Visible;
+
+        var feeds = new List<PreviewRequest>(HouseCameras.Length);
+        for (int channel = 1; channel <= HouseCameras.Length; channel++)
+        {
+            var image = new Image { Stretch = Stretch.Uniform };
+            var status = new TextBlock
+            {
+                Foreground = (Brush)FindResource("Muted"), TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            var label = new Border
+            {
+                Background = FrozenBrush(25, 29, 37), CornerRadius = new CornerRadius(5),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(6), Padding = new Thickness(7, 3, 7, 3),
+                Child = new TextBlock { Text = $"CAM {channel} · {HouseCameras[channel - 1]}", FontWeight = FontWeights.SemiBold }
+            };
+            label.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = PreviewTools });
+            var tile = new Grid { ClipToBounds = true, Background = FrozenBrush(13, 16, 23) };
+            tile.Children.Add(image);
+            tile.Children.Add(status);
+            tile.Children.Add(label);
+            var tileButton = new Button
+            {
+                Content = tile, Style = (Style)FindResource("CameraTileButton"), Tag = channel
+            };
+            int selected = channel;
+            tileButton.Click += (_, _) => SetGridFocus(focusedGridChannel == selected ? null : selected);
+            CameraTiles.Children.Add(tileButton);
+
+            if (channel == entrance)
+            {
+                image.SetBinding(Image.SourceProperty, new System.Windows.Data.Binding(nameof(Image.Source)) { Source = Preview });
+                status.Text = "Aguardando a entrada da loja…";
+                var style = new Style(typeof(TextBlock));
+                style.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed));
+                var noImage = new DataTrigger
+                {
+                    Binding = new System.Windows.Data.Binding(nameof(Image.Source)) { Source = Preview },
+                    Value = null
+                };
+                noImage.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible));
+                style.Triggers.Add(noImage);
+                status.Style = style;
+            }
+            else
+                feeds.Add(new PreviewRequest(channel, image, status));
+        }
+        StartPreviews(camera, feeds.ToArray());
+        SetGridFocus(null);
+    }
+
+    private void SetGridFocus(int? channel)
+    {
+        focusedGridChannel = channel;
+        int dimension = channel.HasValue ? 1 : 2;
+        CameraTiles.Rows = CameraTiles.Columns = dimension;
+        UpdateGridMargin();
+        foreach (Button tile in CameraTiles.Children)
+        {
+            int tileChannel = (int)tile.Tag;
+            bool visible = !channel.HasValue || channel == tileChannel;
+            tile.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            string label = channel.HasValue ? "Voltar à grade das quatro câmeras" : $"Abrir CAM {tileChannel}";
+            tile.ToolTip = label;
+            AutomationProperties.SetName(tile, label);
+        }
+        foreach (var request in otherRequests)
+            request.Visible = !channel.HasValue || request.Channel == channel;
+        ChannelPicker.Content = channel.HasValue ? $"CAM {channel} ▾" : "Grade 2×2 ▾";
+        SetGridPreference(!channel.HasValue);
+        ChannelPicker.Focus();
+    }
+
+    private void StartPreviews(CameraSettings camera, PreviewRequest[] requests)
+    {
+        var previous = otherTask;
+        otherRequests = requests;
+        var tasks = new List<Task>(requests.Length);
+        foreach (var request in requests)
+        {
+            request.Status.Text = $"Conectando à CAM {request.Channel}…";
+            var endpoint = CameraFeed.PreviewEndpoint(camera.Host, camera.Port, request.Channel.ToString(), camera.Login, camera.Password);
+            tasks.Add(RunOtherPreview(endpoint, request, previous));
+        }
+        otherTask = Task.WhenAll(tasks);
+    }
+
+    private async Task RunOtherPreview(string? endpoint, PreviewRequest request, Task previous)
+    {
+        using var cancellation = request.Cancellation;
+        var token = cancellation.Token;
+        await previous;
+        bool quickStart = true;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                bool received = false;
+                try
+                {
+                    if (endpoint is not null)
+                        received = await Task.Run(() => CameraFeed.RunPreview(endpoint, quickStart, () => request.Visible,
+                            jpeg => Interlocked.Exchange(ref request.Latest, jpeg), token));
+                }
+                catch (Exception ex) when (ex is OpenCvSharp.OpenCVException or InvalidOperationException
+                    or DllNotFoundException or BadImageFormatException or TypeInitializationException)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Prévia da CAM {request.Channel}: {ex.GetType().Name}");
+                }
+                if (token.IsCancellationRequested) break;
+                if (quickStart && !received)
+                {
+                    quickStart = false;
+                    continue;
+                }
+                quickStart = true;
+                Interlocked.Exchange(ref request.Latest, null);
+                request.Image.Source = null;
+                request.Status.Text = $"Sem imagem na CAM {request.Channel}. Tentando novamente…";
+                await Task.Delay(TimeSpan.FromSeconds(3), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void StopOtherPreview()
+    {
+        foreach (var request in otherRequests)
+            request.Cancellation.Cancel();
+        otherRequests = [];
+        focusedGridChannel = null;
+        showGrid = false;
+        GridPreview.Visibility = Visibility.Collapsed;
+        CameraTiles.Children.Clear();
+        OtherPreview.Visibility = Visibility.Collapsed;
+        OtherImage.Source = null;
+        ChannelPicker.Content = "Câmeras ▾";
+    }
+
+    private sealed class PreviewRequest(int channel, Image image, TextBlock status)
+    {
+        public int Channel { get; } = channel;
+        public Image Image { get; } = image;
+        public TextBlock Status { get; } = status;
+        public CancellationTokenSource Cancellation { get; } = new();
+        public volatile bool Visible = true;
+        public byte[]? Latest;
+    }
+
+    internal void SetExpanded(bool enabled)
+    {
+        previewExpanded = enabled;
+        UpdatePreviewLayout();
+        ExpandIcon.Data = Geometry.Parse(enabled
+            ? "M0,6 H6 V0 M10,0 V6 H16 M16,10 H10 V16 M6,16 V10 H0"
+            : "M0,6 V0 H6 M10,0 H16 V6 M16,10 V16 H10 M6,16 H0 V10");
+        ExpandButton.ToolTip = enabled ? "Restaurar visualização (Esc)" : "Expandir câmera na janela (F11)";
+        AutomationProperties.SetName(ExpandButton, enabled ? "Restaurar visualização" : "Expandir câmera");
+        ExpandButton.Focus();
+    }
+
+    private void UpdatePreviewLayout()
+    {
+        bool largePreview = previewExpanded || gallery || compactDisplay;
+        if (PreviewSurface.IsMouseCaptured) PreviewSurface.ReleaseMouseCapture();
+        if (largePreview && ExpandedPreviewSlot.Child is null)
+        {
+            InlinePreviewSlot.Child = null;
+            ExpandedPreviewSlot.Child = PreviewHost;
+        }
+        else if (!largePreview && InlinePreviewSlot.Child is null)
+        {
+            ExpandedPreviewSlot.Child = null;
+            InlinePreviewSlot.Child = PreviewHost;
+        }
+
+        NormalLayout.Visibility = largePreview ? Visibility.Collapsed : Visibility.Visible;
+        ExpandedPreviewSlot.Visibility = largePreview ? Visibility.Visible : Visibility.Collapsed;
+        PreviewSurface.Cursor = largePreview ? Cursors.Arrow : Cursors.Cross;
+        UpdateZoneVisibility(hasVideo);
+        PreviewHost.MinHeight = largePreview ? 0 : compactPreview ? 104 : 280;
+        PreviewBox.MaxHeight = largePreview ? double.PositiveInfinity : PreviewHeight(ActualHeight, compactPreview);
+    }
+
+    internal void SetCompactDisplay(bool enabled)
+    {
+        if (compactDisplay == enabled) return;
+        compactDisplay = enabled;
+        if (enabled) CameraMenu.IsOpen = false;
+        PreviewTools.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        UpdateGridMargin();
+        UpdatePreviewLayout();
+    }
+
+    private void UpdateGridMargin() =>
+        CameraTiles.Margin = focusedGridChannel.HasValue ? new Thickness(0)
+            : new Thickness(6, compactDisplay ? 6 : 49, 6, 6);
+
+    private static double PreviewHeight(double availableHeight, bool compact) =>
+        Math.Clamp(availableHeight - (compact ? 142 : 180), 104, 375);
+
+    private void CameraView_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (previewExpanded || gallery || compactDisplay) return;
+        bool narrow = e.NewSize.Width < 510;
+        bool compact = e.NewSize.Width < 650 || e.NewSize.Height < 480;
+        PreviewBox.MaxHeight = PreviewHeight(e.NewSize.Height, compact);
+        Grid.SetColumnSpan(EntryCounterCard, narrow ? 2 : 1);
+        Grid.SetColumn(EntryLineCard, narrow ? 0 : 1);
+        Grid.SetColumnSpan(EntryLineCard, narrow ? 2 : 1);
+        Grid.SetRow(EntryLineCard, narrow ? 1 : 0);
+        EntryCounterCard.Margin = new Thickness(0, 4, narrow ? 0 : 5, 0);
+        EntryLineCard.Margin = new Thickness(narrow ? 0 : 5, narrow ? 8 : 4, 0, 0);
+        if (compact == compactPreview) return;
+        compactPreview = compact;
+
+        PageContent.Margin = compact ? new Thickness(12, 10, 12, 12) : new Thickness(32, 28, 32, 28);
+        PageHeader.Margin = new Thickness(0, 0, 0, compact ? 8 : 19);
+        PageTitle.FontSize = compact ? 20 : 31;
+        PageTitle.Margin = compact ? new Thickness(0) : new Thickness(0, 4, 0, 5);
+        ConfigureButton.Content = compact ? "Câmera" : "Configurar câmera";
+        Visibility details = compact ? Visibility.Collapsed : Visibility.Visible;
+        PageEyebrow.Visibility = PageDescription.Visibility = EmptyIcon.Visibility = details;
+        PreviewHeading.Text = compact ? "CÂMERA" : "VISUALIZAÇÃO LOCAL";
+        PreviewHost.MinHeight = compact ? 104 : 280;
+    }
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
     {
@@ -82,6 +436,8 @@ public partial class CameraView : UserControl
         using var current = new CancellationTokenSource();
         session = current;
         SetConnectionControls(true);
+        if ((PreferGrid || gallery) && int.TryParse(activeSettings.Channel, out int entrance))
+            StartGrid(activeSettings, entrance);
         ConnectionPanel.Visibility = Visibility.Collapsed;
         RenderSignal("CONECTANDO", "Conectando à câmera", "Aguardando resposta do gravador.", live: false);
         CameraStatus.Text = "Abrindo o vídeo na rede local…";
@@ -125,6 +481,7 @@ public partial class CameraView : UserControl
         }
         finally
         {
+            StopOtherPreview();
             ShowLatest(updateConnection: false);
             refresh.Stop();
             Interlocked.Exchange(ref latest, null);
@@ -143,6 +500,8 @@ public partial class CameraView : UserControl
 
     private void Configure_Click(object sender, RoutedEventArgs e)
     {
+        if (gallery) MonitorRequested?.Invoke();
+        if (previewExpanded) ExpandRequested?.Invoke();
         bool opening = ConnectionPanel.Visibility != Visibility.Visible;
         ConnectionPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
         if (opening && !Connected) Host.Focus();
@@ -157,6 +516,8 @@ public partial class CameraView : UserControl
 
     private void SetConnectionControls(bool active)
     {
+        ChannelPicker.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        if (!active) CameraMenu.IsOpen = false;
         ConnectionFields.IsEnabled = !active;
         ConnectButton.IsEnabled = !active;
         StopButton.IsEnabled = active;
@@ -176,12 +537,21 @@ public partial class CameraView : UserControl
         SignalLabel.Text = signal;
         SignalPill.Background = live ? LiveSignal : OfflineSignal;
         PreviewEmpty.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
-        ZoneLayer.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        UpdateZoneVisibility(live);
         if (!live)
         {
             EmptyTitle.Text = title;
             EmptyDescription.Text = description;
         }
+    }
+
+    private void UpdateZoneVisibility(bool live) =>
+        ZoneLayer.Visibility = live && !previewExpanded && !gallery && !compactDisplay ? Visibility.Visible : Visibility.Collapsed;
+
+    private void EditLine_Click(object sender, RoutedEventArgs e)
+    {
+        ShowEntrancePreview();
+        InlinePreviewSlot.BringIntoView();
     }
 
     private void ShowLatest(bool updateConnection = true)
@@ -192,6 +562,16 @@ public partial class CameraView : UserControl
             EventCount.Text = displayedEvents.ToString();
             EventStatus.Text = $"Última entrada às {entry.Time:HH:mm:ss}.";
             Arrival?.Invoke(entry);
+        }
+        if (updateConnection)
+        {
+            foreach (var request in otherRequests)
+            {
+                if (Interlocked.Exchange(ref request.Latest, null) is not byte[] secondaryJpeg) continue;
+                using var secondaryBuffer = new MemoryStream(secondaryJpeg, writable: false);
+                request.Image.Source = BitmapFrame.Create(secondaryBuffer, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                request.Status.Text = "";
+            }
         }
         var frame = Interlocked.Exchange(ref latest, null);
         if (frame is null) return;
@@ -225,7 +605,7 @@ public partial class CameraView : UserControl
 
     private void Zone_Down(object sender, MouseButtonEventArgs e)
     {
-        if (!hasVideo || !PreviewSurface.CaptureMouse()) return;
+        if (previewExpanded || gallery || compactDisplay || ViewingOther || !hasVideo || !PreviewSurface.CaptureMouse()) return;
         dragStart = e.GetPosition(PreviewSurface);
         RenderLine(dragStart.Value, dragStart.Value, false);
     }

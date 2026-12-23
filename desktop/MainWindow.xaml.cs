@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -15,6 +17,7 @@ public partial class MainWindow : Window
     private readonly System.Drawing.Icon? trayIcon;
     private readonly DispatcherTimer heartbeat = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(30) };
+    private readonly DispatcherTimer layoutSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private LocalSettings settings = LocalSettings.Load();
     private bool quitting;
     private bool cloudBusy;
@@ -22,21 +25,53 @@ public partial class MainWindow : Window
     private ArrivalNotice? arrivalNotice;
     private readonly ArrivalAudio arrivalAudio = new();
     private string? preparedUpdate;
+    private bool compactNavigation;
+    private bool compactCameraWindow;
+    private int activePage;
+    private bool cameraExpanded;
+    private bool maximizedBeforeMinimize;
+    private bool cornerPlacementPending;
+    private bool updatingPositionControls;
+    private bool IsWindowPinned => settings.PinnedCorner != WindowCorner.None;
 
     public MainWindow()
     {
         InitializeComponent();
-        ShowPage(0);
+        ShowPage(settings.Window?.CameraGrid == true ? 3 : 0);
+        RestoreWindowLayout();
+        CornerSelector.SelectedIndex = (int)settings.PinnedCorner;
+        Topmost = IsWindowPinned;
+        layoutSaveTimer.Tick += (_, _) => SaveWindowLayout();
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized)
+                maximizedBeforeMinimize = WindowState == WindowState.Maximized;
+            QueueWindowLayoutSave();
+            QueueCornerPlacement();
+        };
+        LocationChanged += (_, _) => QueueCornerPlacement();
+        IsVisibleChanged += (_, _) => QueueCornerPlacement();
         VersionLabel.Text = "Versão " + typeof(MainWindow).Assembly.GetName().Version?.ToString(3);
         if (Environment.ProcessPath is string path)
             trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(path);
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Abrir Vigia Local", null, (_, _) => Dispatcher.Invoke(ShowFromTray));
+        menu.Items.Add("Posição da janela", null, (_, _) => Dispatcher.Invoke(() =>
+        {
+            ShowFromTray();
+            ShowPage(2);
+            SettingsPage.ScrollToTop();
+            CornerSelector.Focus();
+        }));
         menu.Items.Add("Testar notificação do Vigia", null, (_, _) => Dispatcher.Invoke(TestLocalNotice));
         menu.Items.Add("Encerrar", null, (_, _) => Dispatcher.Invoke(Quit));
         tray = new Forms.NotifyIcon { Icon = trayIcon ?? System.Drawing.SystemIcons.Information, Text = "Vigia Local", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
-        Camera.Restore(settings.Camera);
+        Camera.Restore(settings.Camera, settings.Window?.CameraGrid == true);
+        Camera.ExpandRequested += ToggleCameraExpanded;
+        Camera.GridPreferenceChanged += QueueWindowLayoutSave;
+        Camera.MonitorRequested += () => ShowPage(0);
+        Camera.TestRequested += TestBoth_Click;
         Camera.IncludeThumbnail = settings.IncludeThumbnail;
         IncludeThumbnail.IsChecked = settings.IncludeThumbnail;
         Camera.SettingsChanged += value =>
@@ -71,6 +106,92 @@ public partial class MainWindow : Window
 
     private void TestLocalNotice_Click(object sender, RoutedEventArgs e) => TestLocalNotice();
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        WindowPresentation.ApplyDarkFrame(this);
+        ((HwndSource)PresentationSource.FromVisual(this)).AddHook(WindowMessage);
+        QueueCornerPlacement();
+    }
+
+    private nint WindowMessage(nint handle, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int systemCommand = 0x0112, displayChange = 0x007E, settingChange = 0x001A, dpiChanged = 0x02E0;
+        const int move = 0xF010, maximize = 0xF030;
+        if (IsWindowPinned && message == systemCommand && (wParam.ToInt64() & 0xFFF0) is move or maximize)
+            handled = true;
+        if (message is displayChange or settingChange or dpiChanged)
+        {
+            QueueCornerPlacement();
+            if (activePage == 2) Dispatcher.BeginInvoke(RefreshMonitors, DispatcherPriority.Background);
+        }
+        return 0;
+    }
+
+    private void QueueCornerPlacement()
+    {
+        if (!IsWindowPinned || cornerPlacementPending) return;
+        cornerPlacementPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            cornerPlacementPending = false;
+            if (!IsWindowPinned || !IsVisible || WindowState == WindowState.Minimized) return;
+            if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+            WindowPresentation.PlaceInCorner(this, settings.PinnedCorner, settings.PinnedMonitor);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.IsRepeat || (e.Key != Key.F11 && !(e.Key == Key.Escape && cameraExpanded))) return;
+        if (Camera.Visibility != Visibility.Visible) return;
+        ToggleCameraExpanded();
+        e.Handled = true;
+    }
+
+    private void ToggleCameraExpanded() => SetCameraExpanded(!cameraExpanded);
+
+    private void SetCameraExpanded(bool expanded)
+    {
+        if (cameraExpanded == expanded) return;
+        cameraExpanded = expanded;
+        UpdateWorkspace();
+        Camera.SetExpanded(expanded);
+        QueueWindowLayoutSave();
+    }
+
+    private void RestoreWindowLayout()
+    {
+        if (settings.Window is not WindowLayout layout) return;
+        if (double.IsFinite(layout.Width) && layout.Width > 0)
+            Width = Math.Clamp(layout.Width, MinWidth, Math.Max(MinWidth, SystemParameters.VirtualScreenWidth));
+        if (double.IsFinite(layout.Height) && layout.Height > 0)
+            Height = Math.Clamp(layout.Height, MinHeight, Math.Max(MinHeight, SystemParameters.VirtualScreenHeight));
+        maximizedBeforeMinimize = layout.Maximized && !IsWindowPinned;
+        if (maximizedBeforeMinimize) WindowState = WindowState.Maximized;
+        SetCameraExpanded(layout.CameraExpanded);
+    }
+
+    private void QueueWindowLayoutSave()
+    {
+        if (!IsLoaded || !IsVisible || quitting) return;
+        layoutSaveTimer.Stop();
+        layoutSaveTimer.Start();
+    }
+
+    private void SaveWindowLayout()
+    {
+        layoutSaveTimer.Stop();
+        if (!IsLoaded) return;
+        var bounds = WindowState == WindowState.Normal
+            ? new Rect(0, 0, ActualWidth, ActualHeight) : RestoreBounds;
+        if (bounds.IsEmpty || bounds.Width < MinWidth || bounds.Height < MinHeight) return;
+        var layout = new WindowLayout(bounds.Width, bounds.Height, maximizedBeforeMinimize, cameraExpanded, Camera.PreferGrid);
+        if (layout == settings.Window) return;
+        settings = settings with { Window = layout };
+        Save();
+    }
+
     private void TestLocalNotice() =>
         ShowArrivalNotice("Aviso de teste", DateTimeOffset.Now, Camera.CurrentPreview, 2);
 
@@ -90,16 +211,25 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!quitting) { e.Cancel = true; Hide(); }
+        if (!quitting)
+        {
+            e.Cancel = true;
+            SaveWindowLayout();
+            Hide();
+        }
         base.OnClosing(e);
     }
 
     private void ShowPage(int page)
     {
-        Camera.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
+        activePage = page;
+        Camera.Visibility = page is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
+        if (page is 0 or 3) Camera.SetGallery(page == 3);
+        UpdateWorkspace();
         TeamPage.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
-        Button[] navigation = [MonitorNav, TeamNav, SettingsNav];
+        if (page == 2) RefreshMonitors();
+        Button[] navigation = [MonitorNav, TeamNav, SettingsNav, CamerasNav];
         for (int index = 0; index < navigation.Length; index++)
         {
             bool selected = index == page;
@@ -108,20 +238,104 @@ public partial class MainWindow : Window
         }
     }
 
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        QueueWindowLayoutSave();
+        QueueCornerPlacement();
+        bool compactCamera = e.NewSize.Width < 520 || e.NewSize.Height < 350;
+        if (compactCamera != compactCameraWindow)
+        {
+            compactCameraWindow = compactCamera;
+            UpdateWorkspace();
+        }
+        bool compact = e.NewSize.Width < 830 || e.NewSize.Height < 480;
+        if (compact == compactNavigation) return;
+        compactNavigation = compact;
+
+        NavigationColumn.Width = new GridLength(compact ? 56 : 215);
+        Sidebar.Padding = compact ? new Thickness(7, 10, 7, 8) : new Thickness(16, 25, 16, 17);
+        SidebarBrand.Margin = compact ? new Thickness(0, 0, 0, 10) : new Thickness(4, 0, 0, 31);
+        Visibility labels = compact ? Visibility.Collapsed : Visibility.Visible;
+        SidebarBrandText.Visibility = SidebarHeading.Visibility = SidebarPrivacy.Visibility = labels;
+        MonitorNavLabel.Visibility = CamerasNavLabel.Visibility = TeamNavLabel.Visibility = SettingsNavLabel.Visibility = labels;
+        foreach (Button button in new[] { MonitorNav, CamerasNav, TeamNav, SettingsNav })
+        {
+            button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            button.Padding = compact ? new Thickness(0) : new Thickness(14, 8, 14, 8);
+            button.MinHeight = compact ? 36 : 43;
+        }
+        TeamContent.Margin = SettingsContent.Margin = compact ? new Thickness(12) : new Thickness(32, 28, 32, 28);
+    }
+
+    private void UpdateWorkspace()
+    {
+        if (Camera is null) return;
+        bool cameraPage = activePage is 0 or 3;
+        bool cleanPreview = cameraPage && compactCameraWindow;
+        bool hideSidebar = cameraPage && (cameraExpanded || cleanPreview);
+        Sidebar.Visibility = hideSidebar ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(Workspace, hideSidebar ? 0 : 1);
+        Grid.SetColumnSpan(Workspace, hideSidebar ? 2 : 1);
+        Camera.SetCompactDisplay(cleanPreview);
+    }
+
     private void Monitor_Click(object sender, RoutedEventArgs e) => ShowPage(0);
+    private void Cameras_Click(object sender, RoutedEventArgs e) => ShowPage(3);
     private void Team_Click(object sender, RoutedEventArgs e) => ShowPage(1);
     private void Settings_Click(object sender, RoutedEventArgs e) => ShowPage(2);
+
+    private void CornerSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || CornerSelector.SelectedIndex < 0) return;
+        var corner = (WindowCorner)CornerSelector.SelectedIndex;
+        if (corner == settings.PinnedCorner) return;
+
+        settings = settings with
+        {
+            PinnedCorner = corner,
+            PinnedMonitor = corner == WindowCorner.None ? null : settings.PinnedMonitor ?? WindowPresentation.ScreenFor(this).DeviceName
+        };
+        Topmost = IsWindowPinned;
+        RefreshMonitors();
+        QueueCornerPlacement();
+        Save();
+    }
+
+    private sealed record MonitorOption(string DeviceName, string Label);
+
+    private void RefreshMonitors()
+    {
+        if (!IsLoaded) return;
+        var monitors = Forms.Screen.AllScreens.Select((screen, index) => new MonitorOption(
+            screen.DeviceName, $"Monitor {index + 1}" + (screen.Primary ? " (principal)" : ""))).ToArray();
+        updatingPositionControls = true;
+        MonitorSelector.ItemsSource = monitors;
+        MonitorSelector.SelectedItem = monitors.FirstOrDefault(monitor => monitor.DeviceName == settings.PinnedMonitor)
+            ?? monitors.FirstOrDefault(monitor => monitor.DeviceName == WindowPresentation.ScreenFor(this).DeviceName);
+        MonitorSelector.Visibility = IsWindowPinned && monitors.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        updatingPositionControls = false;
+    }
+
+    private void MonitorSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (updatingPositionControls || !IsWindowPinned || MonitorSelector.SelectedItem is not MonitorOption monitor) return;
+        settings = settings with { PinnedMonitor = monitor.DeviceName };
+        QueueCornerPlacement();
+        Save();
+    }
 
     private void ShowFromTray()
     {
         Show();
-        WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized)
+            WindowState = maximizedBeforeMinimize ? WindowState.Maximized : WindowState.Normal;
         Activate();
     }
 
     private void Quit()
     {
         if (quitting) return;
+        SaveWindowLayout();
         if (preparedUpdate is string installer)
         {
             try
@@ -205,12 +419,33 @@ public partial class MainWindow : Window
 
     private async void Test_Click(object sender, RoutedEventArgs e)
     {
-        if (settings.Writer is null) return;
         TestButton.IsEnabled = false;
+        try { CloudStatus.Text = (await SendRemoteTest()).Message; }
+        finally { TestButton.IsEnabled = true; }
+    }
+
+    private async void TestBoth_Click(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        button.IsEnabled = false;
         try
         {
-            var result = await CloudRelay.Test(settings.Writer);
-            CloudStatus.Text = result switch
+            TestLocalNotice();
+            var result = await SendRemoteTest();
+            CloudStatus.Text = result.Message;
+            button.ToolTip = result.Message;
+            button.Content = result.Accepted ? "Teste enviado" : "Ver resultado";
+        }
+        finally { button.IsEnabled = true; }
+    }
+
+    private async Task<(bool Accepted, string Message)> SendRemoteTest()
+    {
+        if (settings.Writer is not string writer) return (false, "Vincule o celular em Equipe e avisos para receber o teste.");
+        try
+        {
+            var result = await CloudRelay.Test(writer);
+            string message = result switch
             {
                 { Accepted: false } => "Aguarde alguns segundos antes de enviar outro teste.",
                 { Push.Subscribed: 0 } => "Teste registrado. Abra o app Android com os avisos ativos e aguarde a próxima consulta.",
@@ -218,9 +453,9 @@ public partial class MainWindow : Window
                 { Push.Accepted: > 0 } => "O serviço aceitou o aviso. Confira se ele aparece e toca no celular.",
                 _ => "Confira o painel e os avisos do celular."
             };
+            return (result?.Accepted == true, message);
         }
-        catch { CloudStatus.Text = "O teste não foi enviado. Confira a internet."; }
-        finally { TestButton.IsEnabled = true; }
+        catch { return (false, "O teste não foi enviado. Confira a internet."); }
     }
 
     private void Thumbnail_Click(object sender, RoutedEventArgs e)

@@ -10,6 +10,7 @@ public partial class ArrivalNotice : Window
 {
     private readonly Action openMonitor;
     private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private System.Drawing.Rectangle workArea;
 
     internal ArrivalNotice(string title, DateTimeOffset time, ImageSource? photo, Action openMonitor)
     {
@@ -20,7 +21,13 @@ public partial class ArrivalNotice : Window
         NoticePhoto.Source = photo;
         PhotoPanel.Visibility = photo is null ? Visibility.Collapsed : Visibility.Visible;
         dismissTimer.Tick += (_, _) => Close();
-        SizeChanged += (_, _) => PlaceInCorner();
+        SizeChanged += (_, _) => WindowPresentation.PinNotice(this, workArea);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        WindowPresentation.PreventActivation(this);
     }
 
     internal static BitmapImage? DecodePhoto(byte[]? jpeg)
@@ -45,18 +52,12 @@ public partial class ArrivalNotice : Window
 
     internal void ShowNotice()
     {
-        Measure(new System.Windows.Size(Width, double.PositiveInfinity));
-        PlaceInCorner();
+        workArea = WindowPresentation.ForegroundWorkArea();
+        Opacity = 0;
         Show();
+        WindowPresentation.PinNotice(this, workArea);
+        Opacity = 1;
         dismissTimer.Start();
-    }
-
-    private void PlaceInCorner()
-    {
-        var workArea = SystemParameters.WorkArea;
-        double height = ActualHeight > 0 ? ActualHeight : DesiredSize.Height;
-        Left = Math.Max(workArea.Left, workArea.Right - Width - 16);
-        Top = Math.Max(workArea.Top, workArea.Bottom - height - 16);
     }
 
     protected override void OnClosed(EventArgs e)

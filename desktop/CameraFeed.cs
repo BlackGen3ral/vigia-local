@@ -21,7 +21,13 @@ internal static class CameraFeed
     private const int OpenTimeout = 53;
     private const int ReadTimeout = 54;
 
-    public static string? LocalEndpoint(string host, string port, string channel, string login, string password)
+    public static string? LocalEndpoint(string host, string port, string channel, string login, string password) =>
+        BuildEndpoint(host, port, channel, login, password, subtype: 0);
+
+    public static string? PreviewEndpoint(string host, string port, string channel, string login, string password) =>
+        BuildEndpoint(host, port, channel, login, password, subtype: 1);
+
+    private static string? BuildEndpoint(string host, string port, string channel, string login, string password, int subtype)
     {
         if (!IPAddress.TryParse(host.Trim(), out var address) ||
             !IsPrivateIpv4(address.GetAddressBytes()) ||
@@ -30,11 +36,37 @@ internal static class CameraFeed
             string.IsNullOrWhiteSpace(login) || password.Length == 0)
             return null;
 
-        return $"rtsp://{Uri.EscapeDataString(login.Trim())}:{Uri.EscapeDataString(password)}@{address}:{portNumber}/cam/realmonitor?channel={channelNumber}&subtype=0";
+        return $"rtsp://{Uri.EscapeDataString(login.Trim())}:{Uri.EscapeDataString(password)}@{address}:{portNumber}/cam/realmonitor?channel={channelNumber}&subtype={subtype}";
     }
 
     private static bool IsPrivateIpv4(byte[] ip) => ip.Length == 4 &&
         (ip[0] == 10 || ip[0] == 172 && ip[1] is >= 16 and <= 31 || ip[0] == 192 && ip[1] == 168);
+
+    public static bool RunPreview(string endpoint, bool quickStart, Func<bool> visible,
+        Action<byte[]> publish, CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return false;
+        // Limit the shared FFmpeg opening phase for previews, then allow time for the next keyframe.
+        using var capture = new VideoCapture(endpoint, VideoCaptureAPIs.FFMPEG,
+            [OpenTimeout, quickStart ? 1300 : 5000, ReadTimeout, 7000]);
+        if (!capture.IsOpened()) return false;
+        using var frame = new Mat();
+        var clock = Stopwatch.StartNew();
+        long nextFrame = 0;
+        bool received = false;
+        while (!token.IsCancellationRequested && capture.Read(frame) && !frame.Empty())
+        {
+            long now = clock.ElapsedMilliseconds;
+            if (now < nextFrame) continue;
+            nextFrame = now + (visible() ? 125 : 500);
+            if (Cv2.ImEncode(".jpg", frame, out byte[] jpeg))
+            {
+                received = true;
+                publish(jpeg);
+            }
+        }
+        return received;
+    }
 
     public static void Run(string endpoint, Func<EntryLine?> readLine, Func<bool> includeThumbnail,
         Action<CameraFrame> publish, Action<CameraArrival> arrival, CancellationToken token)
