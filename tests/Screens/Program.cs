@@ -21,6 +21,11 @@ internal static class Program
         int[] hours = empty ? [] : [17, 16, 15, 15, 14, 14, 14, 11, 11, 10, 10, 10, 9, 8];
         File.WriteAllText(Path.Combine(data, "chegadas-hoje.json"), System.Text.Json.JsonSerializer.Serialize(hours.Select((hour, i) =>
             new { Id = "exemplo" + i, Time = new DateTimeOffset(DateTime.Today.AddHours(hour).AddMinutes(i * 17 % 60)), People = i % 5 == 0 ? 2 : 1 })));
+        // Forty sample days, quieter on Sundays and busier in the afternoon.
+        var random = new Random(7);
+        File.WriteAllText(Path.Combine(data, "movimento.json"), System.Text.Json.JsonSerializer.Serialize(empty ? new() :
+            Enumerable.Range(1, args.Contains("--linked") ? 40 : 3).Select(back => DateTime.Today.AddDays(-back)).ToDictionary(day => day.ToString("yyyy-MM-dd"), day =>
+                Enumerable.Range(0, 24).Select(hour => day.DayOfWeek == DayOfWeek.Sunday || hour is < 8 or > 18 ? 0 : random.Next(hour is >= 14 and < 17 ? 9 : 4)).ToArray())));
         CameraFeed.Recording = Path.GetFullPath(args[0]);
         MainWindow.Quiet = true;
         var line = new EntryLine(.33, .4106666666666667, .648, .37333333333333335);
@@ -39,6 +44,10 @@ internal static class Program
         {
             window.ShowPage(1);
             Capture("12-celular", 1240, 960);
+            window.ShowPage(4); Capture("15-movimento-semana", 1240, 860);
+            window.ShowHistory(30); Capture("16-movimento-mes", 1240, 860);
+            Capture("17-movimento-estreito", 520, 860);
+            window.ShowPage(1);
             int garage = Array.IndexOf(args, "--garage");
             if (garage >= 0)
             {
@@ -61,6 +70,7 @@ internal static class Program
         {
             Until(() => ((TextBlock)camera.FindName("SignalLabel")).Text == "Ao vivo", 10);
             Capture("00-sem-chegadas", 1240, 790);
+            window.ShowPage(4); Capture("18-movimento-vazio", 1240, 790);
             return 0;
         }
         string before = ((TextBlock)camera.FindName("EventCount")).Text;

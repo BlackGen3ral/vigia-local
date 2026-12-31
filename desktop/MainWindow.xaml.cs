@@ -102,7 +102,8 @@ public partial class MainWindow : Window
         Camera.EntrancePicture += (channel, jpeg) => live?.Offer(channel, jpeg);
         UpdateLinkedState();
         PrepareSafety();
-        heartbeat.Tick += async (_, _) => await Ping();
+        Camera.History.Changed += () => { if (activePage == 4) ShowHistory(historyDays); };
+        heartbeat.Tick += async (_, _) => { WatchEntrance(); await Ping(); };
         updateTimer.Tick += async (_, _) => await CheckUpdate(false);
         heartbeat.Start();
         updateTimer.Start();
@@ -244,8 +245,10 @@ public partial class MainWindow : Window
         UpdateWorkspace();
         TeamPage.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPage.Visibility = page == 4 ? Visibility.Visible : Visibility.Collapsed;
         if (page == 2) RefreshMonitors();
-        Button[] navigation = [MonitorNav, TeamNav, SettingsNav, CamerasNav];
+        if (page == 4) ShowHistory(historyDays);
+        Button[] navigation = [MonitorNav, TeamNav, SettingsNav, CamerasNav, HistoryNav];
         for (int index = 0; index < navigation.Length; index++)
         {
             bool selected = index == page;
@@ -273,16 +276,17 @@ public partial class MainWindow : Window
         SidebarBrand.Margin = compact ? new Thickness(7, 0, 0, 12) : new Thickness(8, 0, 0, 28);
         Visibility labels = compact ? Visibility.Collapsed : Visibility.Visible;
         SidebarBrandText.Visibility = SidebarPrivacy.Visibility = labels;
-        MonitorNavLabel.Visibility = CamerasNavLabel.Visibility = TeamNavLabel.Visibility = SettingsNavLabel.Visibility = labels;
-        TeamContent.HorizontalAlignment = SettingsContent.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        foreach (Button button in new[] { MonitorNav, CamerasNav, TeamNav, SettingsNav })
+        MonitorNavLabel.Visibility = CamerasNavLabel.Visibility = HistoryNavLabel.Visibility = TeamNavLabel.Visibility = SettingsNavLabel.Visibility = labels;
+        TeamContent.HorizontalAlignment = HistoryContent.HorizontalAlignment = SettingsContent.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        foreach (Button button in new[] { MonitorNav, CamerasNav, HistoryNav, TeamNav, SettingsNav })
         {
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             button.Padding = compact ? new Thickness(0) : new Thickness(14, 8, 14, 8);
             button.MinHeight = compact ? 36 : 42;
         }
-        TeamContent.Width = SettingsContent.Width = compact ? double.NaN : 680;
-        TeamContent.Margin = SettingsContent.Margin = compact ? new Thickness(16) : new Thickness(32, 24, 32, 24);
+        HistorySummary.Columns = compact ? 2 : 4;
+        TeamContent.Width = HistoryContent.Width = SettingsContent.Width = compact ? double.NaN : 680;
+        TeamContent.Margin = HistoryContent.Margin = SettingsContent.Margin = compact ? new Thickness(16) : new Thickness(32, 24, 32, 24);
     }
 
     private void UpdateWorkspace()
@@ -299,6 +303,7 @@ public partial class MainWindow : Window
 
     private void Monitor_Click(object sender, RoutedEventArgs e) => ShowPage(0);
     private void Cameras_Click(object sender, RoutedEventArgs e) => ShowPage(3);
+    private void History_Click(object sender, RoutedEventArgs e) => ShowPage(4);
     private void Team_Click(object sender, RoutedEventArgs e) => ShowPage(1);
     private void Settings_Click(object sender, RoutedEventArgs e) => ShowPage(2);
 

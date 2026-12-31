@@ -25,6 +25,7 @@ public partial class CameraView : UserControl
     private int? focusedGridChannel;
     private Task otherTask = Task.CompletedTask;
     private bool hasVideo;
+    private bool wanted;
     private bool stacked;
     private bool editingLine;
     private readonly ArrivalLog log = new();
@@ -484,6 +485,7 @@ public partial class CameraView : UserControl
         Secret.Clear();
         using var current = new CancellationTokenSource();
         session = current;
+        wanted = true;
         SetConnectionControls(true);
         if ((PreferGrid || gallery) && int.TryParse(activeSettings.Channel, out int entrance))
             StartGrid(entrance);
@@ -598,7 +600,15 @@ public partial class CameraView : UserControl
         }
     }
 
-    public void Stop() => session?.Cancel();
+    public void Stop()
+    {
+        wanted = false;
+        session?.Cancel();
+    }
+
+    // Someone turned the camera on and it has no picture. Turning it off on purpose is not a loss.
+    internal bool Lost => wanted && !hasVideo;
+    internal ArrivalHistory History => log.History;
 
     private void Configure_Click(object sender, RoutedEventArgs e)
     {
@@ -685,50 +695,7 @@ public partial class CameraView : UserControl
         ShowHours();
     }
 
-    private void ShowHours()
-    {
-        var counts = new int[24];
-        foreach (var item in log.Items) counts[item.Time.LocalDateTime.Hour] += item.People;
-        int peak = counts.Max(), best = Array.IndexOf(counts, peak);
-        int first = Math.Min(8, peak == 0 ? 8 : Array.FindIndex(counts, count => count > 0));
-        int last = Math.Max(18, Array.FindLastIndex(counts, count => count > 0));
-        HourBars.Children.Clear();
-        HourBars.Columns = last - first + 1;
-        for (int hour = first; hour <= last; hour++)
-        {
-            int count = counts[hour];
-            string people = count == 1 ? "1 pessoa" : $"{count} pessoas";
-            var column = new Grid { Background = Brushes.Transparent, ToolTip = $"Das {hour}h às {hour + 1}h: {people}" };
-            ToolTipService.SetInitialShowDelay(column, 0);
-            AutomationProperties.SetName(column, $"{hour} horas: {people}");
-            column.RowDefinitions.Add(new RowDefinition());
-            column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            // Star rows keep the bars in proportion at any height; the top 20 px hold the peak's label.
-            var plot = new Grid { Margin = new Thickness(0, 20, 0, 0) };
-            plot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(peak - count, GridUnitType.Star) });
-            plot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(count, GridUnitType.Star) });
-            if (count > 0)
-            {
-                var bar = new Border { Background = (Brush)FindResource("AccentSoft"), CornerRadius = new CornerRadius(4, 4, 0, 0), MaxWidth = 24, Margin = new Thickness(3, 0, 3, 0) };
-                bar.HorizontalAlignment = HorizontalAlignment.Stretch;
-                Grid.SetRow(bar, 1);
-                plot.Children.Add(bar);
-                if (hour == best)
-                {
-                    var value = new TextBlock { Text = count.ToString(), FontSize = 12, FontWeight = FontWeights.SemiBold,
-                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -18, 0, 0) };
-                    Grid.SetRow(value, 1);
-                    plot.Children.Add(value);
-                }
-            }
-            var axis = new Border { BorderBrush = (Brush)FindResource("Hairline"), BorderThickness = new Thickness(0, 1, 0, 0),
-                Child = new TextBlock { Text = $"{hour}h", FontSize = 12, Foreground = (Brush)FindResource("Muted"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) } };
-            Grid.SetRow(axis, 1);
-            column.Children.Add(plot);
-            column.Children.Add(axis);
-            HourBars.Children.Add(column);
-        }
-    }
+    private void ShowHours() => BarChart.Fill(HourBars, BarChart.Hours(log.Hours));
 
     private void ShowLatest(bool updateConnection = true)
     {

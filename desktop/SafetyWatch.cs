@@ -12,14 +12,25 @@ internal sealed record SafetySettings(bool Gate = false, WatchArea? GateArea = n
     public bool Active(int hour) => From == To || (From < To ? hour >= From && hour < To : hour >= From || hour < To);
 }
 
-internal sealed record SafetyNotice(string Id, string Kind, string Title, string Spoken, DateTimeOffset Time, byte[]? Photo, byte[]? Thumbnail);
+internal sealed record SafetyNotice(string Id, string Kind, string Title, string Spoken, DateTimeOffset Time, byte[]? Photo, byte[]? Thumbnail)
+{
+    public bool Danger => Kind is "gate" or "pool" or "outside";
+}
 
 // Follows the garage gate and the outdoor cameras through their light streams. Nothing is recorded.
 internal sealed class SafetyWatch : IDisposable
 {
     internal const int GarageCamera = 2;
+    internal static double LostSeconds = 180;
     internal static readonly (int Camera, string Name, string Kind, string Title)[] Outdoor =
         [(3, "Piscina", "pool", "Pessoa na piscina"), (4, "Área externa", "outside", "Pessoa na área externa")];
+
+    private sealed class Feed
+    {
+        public readonly Stopwatch Clock = Stopwatch.StartNew();
+        public double LastFrame;
+        public bool Told;
+    }
 
     private readonly CancellationTokenSource stop = new();
     private readonly SafetySettings settings;
@@ -38,21 +49,31 @@ internal sealed class SafetyWatch : IDisposable
         if (settings.Gate && settings.GateReady) Start(GarageCamera, FollowGate);
         if (settings.Outside)
             foreach (var place in Outdoor.Where(item => (settings.OutsideCameras ?? [3, 4]).Contains(item.Camera)))
-                Start(place.Camera, (address, clock, token) => FollowOutside(place, address, clock, token));
+                Start(place.Camera, (address, feed, token) => FollowOutside(place, address, feed, token));
     }
 
-    private void Start(int camera, Action<string, Stopwatch, CancellationToken> follow)
+    private void Start(int camera, Action<string, Feed, CancellationToken> follow)
     {
         var token = stop.Token;
         var thread = new Thread(() =>
         {
-            var clock = Stopwatch.StartNew();
+            var feed = new Feed();
             while (!token.IsCancellationRequested)
             {
-                try { if (endpoint(camera) is { } address) follow(address, clock, token); }
+                string? address = endpoint(camera);
+                // Without the entrance there is no recorder, and that has its own notice.
+                if (address is null) feed.LastFrame = feed.Clock.Elapsed.TotalSeconds;
+                try { if (address is not null) follow(address, feed, token); }
                 catch (Exception ex) when (ex is OpenCVException or InvalidOperationException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
                 {
                     Debug.WriteLine($"Câmera {camera}: {ex.GetType().Name}");
+                }
+                if (!token.IsCancellationRequested && !feed.Told && feed.Clock.Elapsed.TotalSeconds - feed.LastFrame > LostSeconds)
+                {
+                    feed.Told = true;
+                    string name = camera == GarageCamera ? "garagem" : Outdoor.First(item => item.Camera == camera).Name.ToLowerInvariant();
+                    Notice?.Invoke(new SafetyNotice(Guid.NewGuid().ToString(), $"camera{camera}", $"Câmera da {name} parou",
+                        $"A câmera da {name} parou de enviar imagem.", DateTimeOffset.Now, null, null));
                 }
                 token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
             }
@@ -64,14 +85,14 @@ internal sealed class SafetyWatch : IDisposable
     private GateWatch? gate;
     private GateAlarm? alarm;
 
-    private void FollowGate(string address, Stopwatch clock, CancellationToken token)
+    private void FollowGate(string address, Feed feed, CancellationToken token)
     {
         // Kept across reconnections, so a short network failure does not restart the count.
         gate ??= new GateWatch(settings.GateArea!, settings.GateDay, settings.GateNight);
         alarm ??= new GateAlarm(settings.GateMinutes * 60);
         try
         {
-            Read(address, clock, 2, token, (frame, now) =>
+            Read(address, feed, 2, token, (frame, now) =>
             {
                 if (gate.Update(frame, now)) { var (day, night) = gate.References; GateLearned?.Invoke(day, night); }
                 Report(gate.State);
@@ -90,17 +111,17 @@ internal sealed class SafetyWatch : IDisposable
         GateChanged?.Invoke(state);
     }
 
-    private void FollowOutside((int Camera, string Name, string Kind, string Title) place, string address, Stopwatch clock, CancellationToken token)
+    private void FollowOutside((int Camera, string Name, string Kind, string Title) place, string address, Feed feed, CancellationToken token)
     {
         using var watch = new OutsideWatch(detector.Value);
-        Read(address, clock, .4, token, (frame, now) =>
+        Read(address, feed, .4, token, (frame, now) =>
         {
             if (!settings.Active(DateTime.Now.Hour)) { watch.Forget(); return; }
             if (watch.Update(frame, now)) Announce(place.Kind, place.Title, $"Tem uma pessoa na {place.Name.ToLowerInvariant()}.", frame);
         });
     }
 
-    private static void Read(string address, Stopwatch clock, double pace, CancellationToken token, Action<Mat, double> look)
+    private static void Read(string address, Feed feed, double pace, CancellationToken token, Action<Mat, double> look)
     {
         // 53 and 54 are the FFmpeg opening and reading time limits.
         using var capture = new VideoCapture(address, VideoCaptureAPIs.FFMPEG, [53, 5000, 54, 7000]);
@@ -108,10 +129,11 @@ internal sealed class SafetyWatch : IDisposable
         double next = 0;
         while (!token.IsCancellationRequested && capture.Grab())
         {
-            double now = clock.Elapsed.TotalSeconds;
+            double now = feed.Clock.Elapsed.TotalSeconds;
             if (now < next) continue;
             next = now + pace;
             if (!capture.Retrieve(frame) || frame.Empty()) return;
+            (feed.LastFrame, feed.Told) = (now, false);
             look(frame, now);
         }
     }

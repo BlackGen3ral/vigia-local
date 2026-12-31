@@ -17,9 +17,9 @@ final class VigiaApi {
         return json(ORIGIN + "/api/login", null, new JSONObject().put("password", password)).getString("token");
     }
 
-    static JSONObject events(String token) throws Exception { return json(ORIGIN + "/api/events?alerts=1", token, null); }
+    static JSONObject events(String token) throws Exception { return json(ORIGIN + "/api/events?alerts=2", token, null); }
     static JSONObject arrivalsAfter(String token, long since) throws Exception {
-        return json(ORIGIN + "/api/events?alerts=1&after=" + since, token, null);
+        return json(ORIGIN + "/api/events?alerts=2&after=" + since, token, null);
     }
     static JSONObject update() throws Exception { return json(ORIGIN + "/api/android/update", null, null); }
     static Bitmap thumbnail(String event, String token) {

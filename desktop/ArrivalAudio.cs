@@ -3,6 +3,7 @@ using System.IO;
 using System.Media;
 using System.Speech.Synthesis;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Vigia;
 
@@ -11,15 +12,44 @@ internal sealed class ArrivalAudio : IDisposable
     private MediaPlayer? player;
     private SpeechSynthesizer? speech;
     private SoundPlayer? chime;
+    private SoundPlayer? alarm;
+    private readonly DispatcherTimer afterAlarm = new() { Interval = TimeSpan.FromSeconds(1.7) };
+    private string pending = "";
     private bool speechChecked;
+
+    public ArrivalAudio() => afterAlarm.Tick += (_, _) => { afterAlarm.Stop(); Announce(pending, null); };
 
     public void Play(int people) => Announce(people == 1 ? "Uma pessoa chegou." : $"{people} pessoas chegaram.", $"{people}.mp3");
     public void Say(string text) => Announce(text, null);
+
+    // A louder, different sound first, so danger is never taken for a customer.
+    public void Warn(string text)
+    {
+        try
+        {
+            player?.Close();
+            speech?.SpeakAsyncCancelAll();
+            alarm ??= Load("Vigia.Danger.wav");
+            alarm.Play();
+            pending = text;
+            afterAlarm.Stop();
+            afterAlarm.Start();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+        {
+            Debug.WriteLine(ex.Message);
+            Announce(text, null);
+        }
+    }
+
+    private static SoundPlayer Load(string name) => new(typeof(ArrivalAudio).Assembly.GetManifestResourceStream(name)
+        ?? throw new InvalidOperationException("Som do Vigia indisponível."));
 
     private void Announce(string text, string? recording)
     {
         try
         {
+            afterAlarm.Stop();
             player?.Close();
             speech?.SpeakAsyncCancelAll();
             string personalVoice = Path.Combine(AppContext.BaseDirectory, "voice-casa");
@@ -69,8 +99,7 @@ internal sealed class ArrivalAudio : IDisposable
     {
         try
         {
-            chime ??= new SoundPlayer(typeof(ArrivalAudio).Assembly.GetManifestResourceStream("Vigia.Arrival.wav")
-                ?? throw new InvalidOperationException("Som do Vigia indisponível."));
+            chime ??= Load("Vigia.Arrival.wav");
             chime.Play();
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
@@ -81,6 +110,10 @@ internal sealed class ArrivalAudio : IDisposable
 
     public void Dispose()
     {
+        afterAlarm.Stop();
+        alarm?.Stop();
+        alarm?.Stream?.Dispose();
+        alarm?.Dispose();
         player?.Close();
         speech?.Dispose();
         chime?.Stop();

@@ -87,11 +87,27 @@ public partial class MainWindow
 
     private async void ShowSafetyNotice(SafetyNotice notice)
     {
-        ShowNotice(notice.Title, notice.Time, ArrivalNotice.DecodePhoto(notice.Photo), () => arrivalAudio.Say(notice.Spoken));
+        ShowNotice(notice.Title, notice.Time, ArrivalNotice.DecodePhoto(notice.Photo), () => { if (notice.Danger) arrivalAudio.Warn(notice.Spoken); else arrivalAudio.Say(notice.Spoken); });
         if (settings.Writer is null) return;
         try { await CloudRelay.Alert(settings.Writer, notice, settings.IncludeThumbnail); }
         catch { CloudStatus.Text = "Aviso local. Não foi possível encaminhar ao celular."; }
     }
+
+    // The entrance camera went silent while this computer still works.
+    private DateTime? lostSince;
+    private bool lossTold;
+
+    private void WatchEntrance()
+    {
+        if (!Camera.Lost) { (lostSince, lossTold) = (null, false); return; }
+        lostSince ??= DateTime.UtcNow;
+        if (lossTold || DateTime.UtcNow - lostSince < TimeSpan.FromSeconds(85)) return;
+        lossTold = true;
+        ShowSafetyNotice(new SafetyNotice(Guid.NewGuid().ToString(), "camera", "Câmera da entrada parou",
+            "A câmera da entrada parou de enviar imagem.", DateTimeOffset.Now, null, null));
+    }
+
+    private void DangerSound_Click(object sender, RoutedEventArgs e) => arrivalAudio.Warn("Este é o som de perigo.");
 
     private void GateAlert_Click(object sender, RoutedEventArgs e) => ChangeSafety(Safety with { Gate = GateAlert.IsChecked == true });
     private void OutsideAlert_Click(object sender, RoutedEventArgs e) => ChangeSafety(Safety with { Outside = OutsideAlert.IsChecked == true });

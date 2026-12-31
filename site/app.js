@@ -33,7 +33,9 @@ async function api(path, { token = code, method = "GET", data } = {}) {
   return result;
 }
 
-const alertNames = { gate: "Portão da garagem aberto", pool: "Pessoa na piscina", outside: "Pessoa na área externa" };
+const alertNames = { gate: "Portão da garagem aberto", pool: "Pessoa na piscina", outside: "Pessoa na área externa",
+  offline: "O Vigia parou", online: "O Vigia voltou", camera: "Câmera da entrada parou", camera2: "Câmera da garagem parou",
+  camera3: "Câmera da piscina parou", camera4: "Câmera da área externa parou" };
 
 function renderEvents(result) {
   byId("connection").textContent = result.online ? "Computador da loja online"
@@ -61,7 +63,7 @@ function renderEvents(result) {
 
 async function refresh() {
   if (!code) return;
-  try { renderEvents(await api("events?alerts=1")); byId("feedback").textContent = ""; }
+  try { renderEvents(await api("events?alerts=2")); byId("feedback").textContent = ""; }
   catch (error) { byId("feedback").textContent = error.message; }
 }
 
@@ -85,7 +87,7 @@ async function pair(value) {
   if (!tokenPattern.test(token)) {
     ({ token } = await api("login", { token: "", method: "POST", data: { password: value } }));
   }
-  const result = await api("events?alerts=1", { token });
+  const result = await api("events?alerts=2", { token });
   code = token;
   localStorage.setItem("vigia-pair", code);
   byId("pair-form").hidden = true;

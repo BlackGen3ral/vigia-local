@@ -19,12 +19,17 @@ final class LiveSocket implements Closeable {
     }
 
     private static final int MAX_MESSAGE = 512 * 1024, IDLE_MS = 15000;
+    private final int idle;
     private final Socket socket;
     private final InputStream input;
     private final OutputStream output;
     private final SecureRandom random = new SecureRandom();
 
-    LiveSocket(URI address, String token) throws IOException {
+    LiveSocket(URI address, String token) throws IOException { this(address, token, IDLE_MS); }
+
+    /** idle: how long to stay quiet before asking whether the other side is still there. */
+    LiveSocket(URI address, String token, int idle) throws IOException {
+        this.idle = idle;
         boolean secure = "wss".equals(address.getScheme());
         int port = address.getPort() > 0 ? address.getPort() : secure ? 443 : 80;
         Socket plain = new Socket();
@@ -50,6 +55,7 @@ final class LiveSocket implements Closeable {
             throw e;
         }
         socket = ready;
+        socket.setSoTimeout(idle);
     }
 
     private void handshake(URI address, String token) throws IOException {
@@ -98,11 +104,12 @@ final class LiveSocket implements Closeable {
                 // Nothing arrived for a while: ask once, and give up if there is still no answer.
                 if (waitingPong) throw quiet;
                 waitingPong = true;
+                socket.setSoTimeout(IDLE_MS);
                 frame(9, new byte[0]);
                 continue;
             }
             if (first < 0) return;
-            waitingPong = false;
+            if (waitingPong) { waitingPong = false; socket.setSoTimeout(idle); }
             int second = octet(), kind = first & 15;
             long length = second & 127;
             if (length == 126) length = octet() << 8 | octet();

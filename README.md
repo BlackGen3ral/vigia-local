@@ -14,7 +14,7 @@ A linha, a área anterior e as credenciais são protegidas pela conta do Windows
 
 ## Android nativo
 
-O aplicativo é instalado por APK no Android 8 ou mais recente. Ative os avisos no app e permita as notificações. Um serviço visível na barra de notificações consulta as chegadas em segundo plano a cada 25 segundos quando o Android permite acesso à rede. Após reiniciar o celular ou atualizar o aplicativo, o Vigia tenta retomar os avisos se estiverem ativados e autorizados. Se o Android restringir a inicialização em segundo plano, reabra o aplicativo. O som segue o canal Chegadas e testes.
+O aplicativo é instalado por APK no Android 8 ou mais recente. Ative os avisos no app e permita as notificações. Um serviço visível na barra de notificações mantém uma conexão em espera e busca o aviso assim que o serviço o anuncia. Sem essa conexão, consulta a cada 25 segundos quando o Android permite acesso à rede. Após reiniciar o celular ou atualizar o aplicativo, o Vigia tenta retomar os avisos se estiverem ativados e autorizados. Se o Android restringir a inicialização em segundo plano, reabra o aplicativo. O som segue os canais do Android: Chegadas e testes, Perigo (portão e área externa) e Vigia ou câmera parou.
 
 ## Câmera ao vivo no celular
 
@@ -23,6 +23,10 @@ Vem desligada. No Windows, abra **Equipe e avisos**, ligue **Permitir ver a câm
 O PC abre uma conexão de saída para o serviço (`/api/live/host`) e o app se conecta em `/api/live/watch`; não é preciso abrir portas no roteador. As imagens JPEG, de até 640 pixels de largura, passam pela memória de um Durable Object (`live.js`) por TLS, sem gravação, e só são enviadas enquanto alguém assiste. Não há criptografia de ponta a ponta. O limite é de 6 celulares ao mesmo tempo. O PC mostra quantos estão assistindo.
 
 `node --test tests/live.test.js` executa o serviço localmente. `tests/Live` envia uma gravação a esse serviço e `tests/android/LiveSocketTest.java` a recebe com o código do app. `scripts/check-android.sh` compila o app sem Gradle e gera um APK de teste, instalado ao lado do oficial.
+
+## Quando o Vigia para
+
+O serviço confere a cada minuto se o computador continua enviando sinal. Depois de 3 minutos de silêncio, avisa os celulares uma vez, e avisa de novo quando ele volta. Se só a câmera da entrada parar por cerca de um minuto e meio, ou uma câmera da garagem ou da área externa por 3 minutos, o próprio computador avisa qual foi. Esses avisos não contam como chegadas.
 
 ## Garagem e área externa
 
@@ -38,7 +42,7 @@ Para compilar localmente, use `./scripts/build-windows.ps1` com .NET 10 e Inno S
 
 O modelo YOLOX-S vem do [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox) e sua licença acompanha o app. Ele roda pelo ONNX Runtime na placa de vídeo (DirectML) e, quando não há uma compatível, no processador. A análise amplia a região da porta na resolução original da câmera.
 
-O painel **Chegadas hoje** guarda horários e quantidades do dia em `chegadas-hoje.json`, na pasta de dados do app. As fotos dessa lista ficam só na memória e somem ao encerrar.
+O painel **Chegadas hoje** guarda horários e quantidades do dia em `chegadas-hoje.json`, na pasta de dados do app. As fotos dessa lista ficam só na memória e somem ao encerrar. A tela **Movimento** soma pessoas por dia e por hora nos últimos 7 ou 30 dias, a partir de `movimento.json`, que fica só neste PC e guarda até 400 dias, sem fotos.
 
 ## Migração da contagem 1.3.0
 

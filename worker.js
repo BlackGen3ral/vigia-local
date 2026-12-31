@@ -6,6 +6,9 @@ const encoder = new TextEncoder();
 const tokenPattern = /^[a-f0-9]{64}$/;
 // Notices about the building. They never count as people entering.
 const alertKinds = ["gate", "pool", "outside"];
+// The shop computer reports a camera without picture; "offline" and "online" come from this service.
+const cameraKinds = ["camera", "camera2", "camera3", "camera4"];
+const OFFLINE_MS = 180_000;
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const error = (message, status) => json({ error: message }, status);
 
@@ -120,6 +123,9 @@ async function notify(env, store, event, jpeg) {
     try { event.thumbnail = await saveThumbnail(env, jpeg, store, event.id, Date.now()); }
     catch { console.warn(JSON.stringify({ event: "thumbnail_unavailable" })); }
   }
+  // Phones keep a quiet connection and look for the notice as soon as they are told.
+  try { await env.LIVE.get(env.LIVE.idFromName(store)).fetch("https://live/notice"); }
+  catch { console.warn(JSON.stringify({ event: "notice_unavailable" })); }
   const deliveries = await Promise.allSettled(results.map(async ({ payload }) => {
     const subscription = JSON.parse(payload);
     const options = await buildPushPayload({ data: JSON.stringify(event), options: { ttl: 120 } }, subscription,
@@ -143,6 +149,24 @@ async function saveThumbnail(env, jpeg, store, eventId, now) {
   await env.DB.prepare("INSERT INTO event_thumbnails(token,jpeg,expires_at,store,event_id) VALUES(?,?,?,?,?)")
     .bind(token, jpeg, now + 600000, store, eventId).run();
   return token;
+}
+
+// Inserts a notice about the shop computer itself when the condition still holds, so repeated runs send it once.
+async function reportState(env, store, kind, condition, ...values) {
+  const id = crypto.randomUUID();
+  const { results } = await env.DB.prepare(
+    `INSERT INTO events(id,store,time,kind,people,notified) SELECT ?,s.id,?,?,1,1 FROM stores s WHERE s.id=? AND ${condition} RETURNING id`
+  ).bind(id, Date.now(), kind, store, ...values).all();
+  if (results.length) await notify(env, store, { id, kind, people: 1 });
+}
+
+// One notice per stop. A camera notice already explains the silence, and a store unused for an hour is left alone.
+const stopped = `s.last_seen BETWEEN ? AND ? AND NOT EXISTS(
+  SELECT 1 FROM events e WHERE e.store=s.id AND e.time>s.last_seen AND e.kind IN ('offline','camera'))`;
+async function findStopped(env) {
+  const now = Date.now(), limits = [now - 3_600_000, now - OFFLINE_MS];
+  const { results } = await env.DB.prepare(`SELECT s.id FROM stores s WHERE ${stopped} LIMIT 100`).bind(...limits).all();
+  await Promise.allSettled(results.map(({ id }) => reportState(env, id, "offline", stopped, ...limits)));
 }
 
 async function api(request, env, ctx) {
@@ -185,21 +209,23 @@ async function api(request, env, ctx) {
   if (!record) return error("Esta loja ainda não foi vinculada.", 404);
   const now = Date.now();
   if (writer && path === "/api/password") return setPassword(request, store, env);
-  if (method === "GET" && ["/api/live/host", "/api/live/watch"].includes(path)) {
+  if (method === "GET" && ["/api/live/host", "/api/live/watch", "/api/live/notices"].includes(path)) {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return error("Conexão ao vivo esperada.", 426);
     const camera = Number(new URL(request.url).searchParams.get("camera")) || 0;
     const room = env.LIVE.get(env.LIVE.idFromName(store));
-    return room.fetch(new Request(`https://live${writer ? "/host" : "/watch?camera=" + camera}`, request));
+    return room.fetch(new Request(`https://live${writer ? "/host" : path.endsWith("/notices") ? "/notices" : "/watch?camera=" + camera}`, request));
   }
   if (writer && path === "/api/heartbeat") {
     if (now - record.last_seen >= 15_000)
       await env.DB.prepare("UPDATE stores SET last_seen = ? WHERE id = ?").bind(now, store).run();
+    if (now - record.last_seen >= 60_000)
+      ctx.waitUntil(reportState(env, store, "online", "(SELECT kind FROM events WHERE store=s.id AND kind IN ('offline','camera','online') ORDER BY time DESC LIMIT 1) IN ('offline','camera')"));
     return json({ ok: true });
   }
   if (writer && path === "/api/events") {
     let event;
     try { event = await body(request, 35 * 1024); } catch { return error("Evento inválido.", 400); }
-    if (!event || !/^[a-f0-9-]{36}$/.test(event.id ?? "") || !["arrival", "test", ...alertKinds].includes(event.kind))
+    if (!event || !/^[a-f0-9-]{36}$/.test(event.id ?? "") || !["arrival", "test", ...alertKinds, ...cameraKinds].includes(event.kind))
       return error("Evento inválido.", 400);
     const people = event.kind === "arrival" ? (event.people ?? 1) : 1;
     if (!Number.isSafeInteger(people) || people < 1 || people > 1000) return error("Contagem inválida.", 400);
@@ -231,7 +257,8 @@ async function api(request, env, ctx) {
     const query = new URL(request.url).searchParams;
     const cursor = Number(query.get("after"));
     // Older apps would show any unknown notice as someone entering, so they do not receive these.
-    const kinds = query.get("alerts") === "1" ? "" : " AND e.kind IN ('arrival','test')";
+    const known = query.get("alerts") === "2" ? null : ["arrival", "test", ...(query.get("alerts") === "1" ? alertKinds : [])];
+    const kinds = known ? ` AND e.kind IN (${known.map(kind => `'${kind}'`)})` : "";
     const after = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 0;
     const { results } = await env.DB.prepare(
       `SELECT e.id,e.time,e.kind,e.people,e.notified,t.token IS NOT NULL AS hasThumbnail FROM events e LEFT JOIN event_thumbnails t ON e.store=t.store AND e.id=t.event_id AND t.expires_at>? WHERE e.store=? AND e.time>?${kinds} ORDER BY e.time DESC LIMIT 60`
@@ -266,6 +293,7 @@ async function api(request, env, ctx) {
 
 export default {
   async scheduled(_event, env) {
+    await findStopped(env);
     await env.DB.prepare("DELETE FROM event_thumbnails WHERE expires_at <= ?").bind(Date.now()).run();
   },
   async fetch(request, env, ctx) {

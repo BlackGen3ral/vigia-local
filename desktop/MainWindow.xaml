@@ -24,6 +24,10 @@
          ToolTip="Câmeras" AutomationProperties.Name="Câmeras">
       <StackPanel Orientation="Horizontal"><TextBlock Text="&#xF0E2;" Style="{StaticResource Icon}"/><TextBlock x:Name="CamerasNavLabel" Text="Câmeras" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
      </Button>
+     <Button x:Name="HistoryNav" Style="{StaticResource NavButton}" Click="History_Click" Margin="0,4,0,0"
+         ToolTip="Movimento" AutomationProperties.Name="Movimento">
+      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D2;" Style="{StaticResource Icon}"/><TextBlock x:Name="HistoryNavLabel" Text="Movimento" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
+     </Button>
      <Button x:Name="TeamNav" Style="{StaticResource NavButton}" Click="Team_Click" Margin="0,4,0,0"
          ToolTip="Equipe e avisos" AutomationProperties.Name="Equipe e avisos">
       <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" Style="{StaticResource Icon}"/><TextBlock x:Name="TeamNavLabel" Text="Equipe e avisos" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
@@ -95,6 +99,7 @@
        <StackPanel x:Name="OutsideOptions" Margin="52,0,0,0" Visibility="Collapsed"/>
        <ComboBox x:Name="OutsideHours" AutomationProperties.Name="Horário dos avisos da área externa" MinWidth="240" HorizontalAlignment="Left" Margin="52,12,0,0"
         Visibility="Collapsed" SelectionChanged="OutsideHours_SelectionChanged"/>
+       <Button Content="Ouvir o som de perigo" Click="DangerSound_Click" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,18,0,0"/>
       </StackPanel>
      </Border>
      <Border Style="{StaticResource Section}">
@@ -103,6 +108,58 @@
        <TextBlock Text="Abra vigia-local.pages.dev, toque em Abrir painel e digite a senha da loja. Depois, ative os avisos neste aparelho." Style="{StaticResource Help}" Margin="0,8,0,0"/>
       </StackPanel>
      </Border>
+    </StackPanel>
+   </ScrollViewer>
+   <ScrollViewer x:Name="HistoryPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+    <StackPanel x:Name="HistoryContent" Margin="32,24" Width="680" HorizontalAlignment="Left">
+     <TextBlock Text="Movimento" Style="{StaticResource PageTitleText}" Margin="0,0,0,6"/>
+     <TextBlock Text="Quantas pessoas entraram, por dia e por hora." Style="{StaticResource Help}" Margin="0,0,0,18"/>
+     <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+      <Button x:Name="WeekButton" Content="7 dias" Click="Week_Click"/>
+      <Button x:Name="MonthButton" Content="30 dias" Click="Month_Click" Margin="8,0,0,0"/>
+     </StackPanel>
+     <Border x:Name="HistoryEmpty" Style="{StaticResource Section}">
+      <TextBlock Text="Ainda não há movimento neste período. As próximas entradas aparecem aqui." Style="{StaticResource Help}"/>
+     </Border>
+     <StackPanel x:Name="HistoryContentCards">
+      <Border Style="{StaticResource Section}">
+       <UniformGrid x:Name="HistorySummary" Columns="4">
+        <StackPanel Margin="0,5,12,5">
+         <TextBlock Text="Pessoas" Style="{StaticResource FieldLabel}"/>
+         <TextBlock x:Name="HistoryTotal" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+         <TextBlock Text="no período" Style="{StaticResource Help}" FontSize="12" Margin="0,2,0,0"/>
+        </StackPanel>
+        <StackPanel Margin="0,5,12,5">
+         <TextBlock Text="Média por dia" Style="{StaticResource FieldLabel}"/>
+         <TextBlock x:Name="HistoryAverage" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="HistoryAverageHelp" Style="{StaticResource Help}" FontSize="12" Margin="0,2,0,0"/>
+        </StackPanel>
+        <StackPanel Margin="0,5,12,5">
+         <TextBlock Text="Dia mais cheio" Style="{StaticResource FieldLabel}"/>
+         <TextBlock x:Name="HistoryBestDay" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="HistoryBestDayHelp" Style="{StaticResource Help}" FontSize="12" Margin="0,2,0,0"/>
+        </StackPanel>
+        <StackPanel Margin="0,5">
+         <TextBlock Text="Hora mais cheia" Style="{StaticResource FieldLabel}"/>
+         <TextBlock x:Name="HistoryBestHour" FontFamily="{StaticResource Display}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+         <TextBlock x:Name="HistoryBestHourHelp" Style="{StaticResource Help}" FontSize="12" Margin="0,2,0,0"/>
+        </StackPanel>
+       </UniformGrid>
+      </Border>
+      <Border Style="{StaticResource Section}">
+       <StackPanel>
+        <TextBlock Text="Por dia" Style="{StaticResource SectionTitle}" FontSize="15"/>
+        <UniformGrid x:Name="DayBars" Rows="1" Height="190" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Section}">
+       <StackPanel>
+        <TextBlock Text="Por hora" Style="{StaticResource SectionTitle}" FontSize="15"/>
+        <UniformGrid x:Name="PeriodHourBars" Rows="1" Height="170" Margin="0,8,0,0"/>
+       </StackPanel>
+      </Border>
+      <TextBlock x:Name="HistorySince" Style="{StaticResource Help}" Margin="4,4,0,0"/>
+     </StackPanel>
     </StackPanel>
    </ScrollViewer>
    <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">

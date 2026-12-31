@@ -111,6 +111,15 @@ try
     Check("do vídeo ao aviso do portão, uma vez e com foto", heard.Count == 1 && heard.First() is { Kind: "gate", Photo.Length: > 0, Thumbnail.Length: > 0 and <= 24 * 1024 });
 }
 finally { try { File.Delete(film); } catch (IOException) { } }
+// A camera that never answers is reported once.
+SafetyWatch.LostSeconds = 2;
+var lost = new System.Collections.Concurrent.ConcurrentQueue<SafetyNotice>();
+using (var watch = new SafetyWatch(new SafetySettings(Outside: true, OutsideCameras: [4]), _ => film + ".nenhum"))
+{
+    watch.Notice += lost.Enqueue;
+    Thread.Sleep(12000);
+}
+Check("câmera sem imagem avisa uma vez", lost.Count == 1 && lost.First() is { Kind: "camera4", Danger: false, Title: "Câmera da área externa parou" }, $"{lost.Count} aviso(s)");
 Check("horário que passa da meia-noite", new SafetySettings(From: 18, To: 8) is var night && night.Active(23) && night.Active(3) && !night.Active(12) && new SafetySettings().Active(12));
 Console.WriteLine(failures == 0 ? "Tudo certo." : $"{failures} falha(s).");
 return failures == 0 ? 0 : 1;

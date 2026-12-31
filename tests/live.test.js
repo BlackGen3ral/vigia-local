@@ -37,6 +37,19 @@ test('live pictures reach only authorized phones, only while they watch', { time
     host.send(jpeg(1)); await host.raw();
     assert.equal((await early.binary()).byteLength, 2000, 'flow resumes after confirmations');
 
+    // A phone waiting for notices hears about them at once, when they can already be fetched, and never asks for video.
+    const waiting = await service.connect('notices', service.viewer);
+    await assert.rejects(service.connect('notices', 'c'.repeat(64)), 'unknown stores are refused');
+    const sent = Date.now();
+    await service.post('events', service.writer, { id: crypto.randomUUID(), kind: 'gate' });
+    assert.equal(await waiting.raw(), 'novo');
+    assert.ok(Date.now() - sent < 2000, 'told within two seconds');
+    const listed = await (await fetch(`http://127.0.0.1:${service.port}/api/events?alerts=2`, { headers: { Authorization: 'Bearer ' + service.viewer } })).json();
+    assert.equal(listed.events[0].kind, 'gate');
+    host.send(jpeg(1)); await host.raw(); await early.binary();
+    assert.equal(await waiting.quiet(), true);
+    waiting.close();
+
     // Only shared cameras can be watched.
     early.send(JSON.stringify({ camera: 2 }));
     assert.equal((await early.text()).camera, 1);

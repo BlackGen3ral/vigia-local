@@ -20,6 +20,7 @@ internal sealed class ArrivalLog
     private static string FilePath => Path.Combine(LocalSettings.DirectoryPath, "chegadas-hoje.json");
     private DateTime day = DateTime.Today;
 
+    public ArrivalHistory History { get; } = new();
     public ObservableCollection<ArrivalItem> Items { get; } = [];
     public int Total => Items.Sum(item => item.People);
 
@@ -29,10 +30,21 @@ internal sealed class ArrivalLog
         {
             if (!File.Exists(FilePath)) return;
             var saved = JsonSerializer.Deserialize<Entry[]>(File.ReadAllBytes(FilePath)) ?? [];
+            foreach (var date in saved.GroupBy(entry => entry.Time.LocalDateTime.Date))
+                History.Put(DateOnly.FromDateTime(date.Key), PerHour(date.Select(entry => (entry.Time, entry.People))));
             foreach (var entry in saved.Where(entry => entry.Time.LocalDateTime.Date == day))
                 Items.Add(new ArrivalItem(entry.Id, entry.Time, entry.People, null));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+
+    public int[] Hours => PerHour(Items.Select(item => (item.Time, item.People)));
+
+    private static int[] PerHour(IEnumerable<(DateTimeOffset Time, int People)> entries)
+    {
+        var hours = new int[24];
+        foreach (var (time, people) in entries) hours[time.LocalDateTime.Hour] += people;
+        return hours;
     }
 
     // Returns true when a new day cleared the list.
@@ -60,6 +72,7 @@ internal sealed class ArrivalLog
         else if (Items[index].People != arrival.People)
             Items[index] = Items[index] with { People = arrival.People };
         else return;
+        History.Put(DateOnly.FromDateTime(day), Hours);
 
         try
         {

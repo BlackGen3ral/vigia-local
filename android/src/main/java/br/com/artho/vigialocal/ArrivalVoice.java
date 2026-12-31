@@ -43,13 +43,22 @@ final class ArrivalVoice {
             case "gate" -> new String[] {"Portão da garagem aberto", "O portão da garagem está aberto."};
             case "pool" -> new String[] {"Pessoa na piscina", "Tem uma pessoa na piscina."};
             case "outside" -> new String[] {"Pessoa na área externa", "Tem uma pessoa na área externa."};
-            default -> null;
+            case "offline" -> new String[] {"O Vigia parou", "O computador desligou, ficou sem internet ou o Vigia foi fechado."};
+            case "online" -> new String[] {"O Vigia voltou", "O computador está vigiando de novo."};
+            case "camera" -> new String[] {"Câmera da entrada parou", "O Vigia está sem imagem da entrada."};
+            case "camera2" -> new String[] {"Câmera da garagem parou", "O Vigia está sem imagem da garagem."};
+            case "camera3" -> new String[] {"Câmera da piscina parou", "O Vigia está sem imagem da piscina."};
+            case "camera4" -> new String[] {"Câmera da área externa parou", "O Vigia está sem imagem da área externa."};
+            case "arrival", "test" -> null;
+            default -> new String[] {"Aviso do Vigia", "Atualize o app para ver este aviso."};
         };
     }
 
-    boolean announce(int people, String channelId) { return announce(message(people), people + ".mp3", channelId); }
+    static boolean danger(String kind) { return kind.equals("gate") || kind.equals("pool") || kind.equals("outside"); }
 
-    boolean announce(String text, String clipName, String channelId) {
+    boolean announce(int people, String channelId) { return announce(message(people), people + ".mp3", channelId, 0); }
+
+    boolean announce(String text, String clipName, String channelId, long delay) {
         if (closed) return false;
         var notifications = context.getSystemService(NotificationManager.class);
         var audio = context.getSystemService(AudioManager.class);
@@ -64,7 +73,7 @@ final class ArrivalVoice {
         catch (IOException ignored) { /* Device speech is available without a packaged clip. */ }
         if (recording == null && !ready) return false;
         var clip = recording;
-        main.post(() -> {
+        main.postDelayed(() -> {
             if (clip != null) {
                 try (clip) {
                     if (closed) return;
@@ -85,7 +94,7 @@ final class ArrivalVoice {
                 } catch (IOException | RuntimeException e) { releasePlayer(); }
             }
             speak(text);
-        });
+        }, delay);
         return true;
     }
 

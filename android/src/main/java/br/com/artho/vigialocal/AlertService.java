@@ -5,7 +5,9 @@ import android.content.*;
 import android.graphics.Bitmap;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.IBinder;
+import android.os.SystemClock;
 import org.json.*;
 import java.util.concurrent.*;
 
@@ -16,6 +18,10 @@ public final class AlertService extends Service {
     static final String CURSOR = "cursor";
     private static final String BACKGROUND = "monitor";
     private static final String ARRIVALS = "chegadas";
+    private static final String DANGER = "perigo";
+    private static final String STATE = "funcionamento";
+    private NoticeLink link;
+    private long nextLook; // used only by the worker
     private ScheduledExecutorService worker;
     private volatile ArrivalVoice voice;
 
@@ -27,6 +33,16 @@ public final class AlertService extends Service {
         arrivals.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         arrivals.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
             new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+        NotificationChannel danger = new NotificationChannel(DANGER, "Perigo: portão e área externa", NotificationManager.IMPORTANCE_HIGH);
+        danger.enableVibration(true);
+        danger.setVibrationPattern(new long[] {0, 500, 150, 500, 150, 500});
+        danger.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        danger.setSound(Uri.parse("android.resource://" + context.getPackageName() + "/raw/perigo"),
+            new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+        NotificationChannel state = new NotificationChannel(STATE, "Vigia ou câmera parou", NotificationManager.IMPORTANCE_HIGH);
+        state.enableVibration(true);
+        manager.createNotificationChannel(danger);
+        manager.createNotificationChannel(state);
         manager.createNotificationChannel(background);
         manager.createNotificationChannel(arrivals);
     }
@@ -44,15 +60,25 @@ public final class AlertService extends Service {
         if (worker == null) {
             voice = new ArrivalVoice(this);
             worker = Executors.newSingleThreadScheduledExecutor();
+            link = new NoticeLink(this, prefs.getString(TOKEN, ""), () -> {
+                try { worker.execute(() -> look(prefs)); }
+                catch (RejectedExecutionException closing) { /* The service is stopping. */ }
+            });
             worker.scheduleWithFixedDelay(() -> {
                 // A thrown exception cancels all future runs of a periodic task.
-                try { poll(prefs); }
-                catch (RuntimeException ignored) { /* Retry without advancing the cursor. */ }
+                // While the service can tell this phone at once, looking is only a safety net.
+                if (!link.connected() || SystemClock.elapsedRealtime() >= nextLook) look(prefs);
                 try { AndroidUpdate.get(this).check(false); }
                 catch (RuntimeException ignored) { /* Updates are independent of alerts. */ }
             }, 0, 25, TimeUnit.SECONDS);
         }
         return START_STICKY;
+    }
+
+    private void look(SharedPreferences prefs) {
+        nextLook = SystemClock.elapsedRealtime() + 120000;
+        try { poll(prefs); }
+        catch (RuntimeException ignored) { /* Retry without advancing the cursor. */ }
     }
 
     private void poll(SharedPreferences prefs) {
@@ -83,7 +109,10 @@ public final class AlertService extends Service {
         String[] place = ArrivalVoice.place(event.optString("kind"));
         String id = event.optString("id");
         int people = Math.max(1, event.optInt("people", 1));
-        Notification.Builder notification = new Notification.Builder(this, ARRIVALS)
+        String kind = event.optString("kind");
+        boolean danger = ArrivalVoice.danger(kind), back = kind.equals("online");
+        String channel = danger ? DANGER : back ? BACKGROUND : place != null ? STATE : ARRIVALS;
+        Notification.Builder notification = new Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_alert)
             .setContentTitle(place != null ? place[0] : test ? "Teste do Vigia Local" : "Entrada registrada")
             .setContentText(place != null ? place[1] : test ? "Seu celular recebeu o aviso de teste." : ArrivalVoice.message(people))
@@ -100,10 +129,14 @@ public final class AlertService extends Service {
             }
         }
         ArrivalVoice currentVoice = voice;
-        if (!test && currentVoice != null && (place != null ? currentVoice.announce(place[1], null, ARRIVALS) : currentVoice.announce(people, ARRIVALS))) {
+        // Danger and stops keep their own sound and vibration, and the voice comes right after it.
+        if (place != null) { if (currentVoice != null && !back) currentVoice.announce(danger ? place[1] : place[0] + ".", null, channel, danger ? 2000 : 1500); }
+        else if (!test && currentVoice != null && currentVoice.announce(people, ARRIVALS)) {
             notification.setGroup("vigia-spoken").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
         }
-        getSystemService(NotificationManager.class).notify(id.hashCode(), notification.build());
+        // "Voltou" takes the place of "parou".
+        boolean entrance = back || kind.equals("offline") || kind.equals("camera");
+        getSystemService(NotificationManager.class).notify(entrance ? 101 : id.hashCode(), notification.build());
     }
 
     private PendingIntent open() {
@@ -112,6 +145,7 @@ public final class AlertService extends Service {
     }
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() {
+        if (link != null) link.close();
         if (worker != null) worker.shutdownNow();
         if (voice != null) voice.close();
         super.onDestroy();

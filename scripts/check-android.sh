@@ -19,7 +19,7 @@ sed -e 's/<manifest /<manifest package="br.com.artho.vigialocal" /' -e 's/vigial
   -e 's/android:label="Vigia Local"/android:label="Vigia Teste"/' -e "$cleartext" -e 's/android:name="\./android:name="br.com.artho.vigialocal./' "$main/AndroidManifest.xml" > "$out/work/AndroidManifest.xml"
 "$BUILD_TOOLS/aapt2" compile --dir "$main/res" -o "$out/work/res.zip"
 "$BUILD_TOOLS/aapt2" link -o "$out/work/base.apk" -I "$PLATFORM/android.jar" --manifest "$out/work/AndroidManifest.xml" --java "$out/work/gen" \
-  --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name "$version" "${voice[@]}" "$out/work/res.zip" --auto-add-overlay --rename-manifest-package br.com.artho.vigialocal.teste
+  --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name "$version" "${voice[@]}" "$out/work/res.zip" --auto-add-overlay --rename-manifest-package br.com.artho.vigialocal.teste --rename-resources-package br.com.artho.vigialocal.teste
 "$JDK/bin/javac" -Xlint:all,-options,-serial,-deprecation -encoding UTF-8 --release 17 -cp "$PLATFORM/android.jar" -d "$out/work/classes" \
   $(find "$sources" "$out/work/gen" -name '*.java')
 "$JDK/bin/java" -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$PLATFORM/android.jar" --output "$out/work/dex" $(find "$out/work/classes" -name '*.class')

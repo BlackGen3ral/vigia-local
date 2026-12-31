@@ -269,7 +269,7 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         Ui.add(content, Ui.text(this, "Ajustes", 26, Ui.INK, true), 0);
         LinearLayout alerts = Ui.card(this);
         Ui.add(content, alerts, 18);
-        Ui.add(alerts, Ui.text(this, "Avisos de chegada", 17, Ui.INK, true), 0);
+        Ui.add(alerts, Ui.text(this, "Avisos", 17, Ui.INK, true), 0);
         alertStatus = Ui.text(this, "", 14, Ui.MUTED, false);
         Ui.add(alerts, alertStatus, 6);
         alertButton = Ui.button(this, "Ativar avisos", true);
@@ -618,7 +618,7 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         alertButton.setBackground(Ui.ripple(this, active ? Ui.RAISED : Ui.ACCENT, 12));
         alertButton.setText(active ? "Pausar avisos" : "Ativar avisos");
         alertStatus.setText(active ? "Ligados. O celular avisa mesmo com o app fechado." :
-            "Desligados. Ative para saber quando alguém entrar, mesmo com o app fechado.");
+            "Desligados. Ative para saber das chegadas, do portão e se o Vigia parar, mesmo com o app fechado.");
     }
 
     private void toggleAlerts() {

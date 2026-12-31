@@ -1,6 +1,7 @@
 // One room per store. The shop computer keeps an outgoing connection here and sends pictures
 // only while a phone is watching. Pictures pass through memory and are never stored.
 const MAX_VIEWERS = 6;
+const MAX_PHONES = 24;       // phones waiting for notices
 const MAX_FRAME = 256 * 1024;
 const WINDOW = 3;            // pictures on their way to a phone before new ones are skipped
 const STALLED_MS = 12000;
@@ -16,6 +17,17 @@ export class LiveRoom {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/notice") {
+      for (const phone of this.ctx.getWebSockets("phone")) send(phone, "novo");
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/notices") {
+      if (this.ctx.getWebSockets("phone").filter(ws => ws.readyState === 1).length >= MAX_PHONES)
+        return Response.json({ error: "Muitos celulares conectados." }, { status: 429 });
+      const { 0: phone, 1: waiting } = new WebSocketPair();
+      this.ctx.acceptWebSocket(waiting, ["phone"]);
+      return new Response(null, { status: 101, webSocket: phone });
+    }
     const role = url.pathname === "/host" ? "host" : "viewer";
     if (role === "viewer" && this.viewers().length >= MAX_VIEWERS)
       return Response.json({ error: "Muitos celulares assistindo agora." }, { status: 429 });
@@ -36,6 +48,7 @@ export class LiveRoom {
   }
 
   webSocketMessage(ws, message) {
+    if (this.ctx.getTags(ws).includes("phone")) return;
     if (this.ctx.getTags(ws).includes("host")) return this.fromHost(ws, message);
     if (message === "ok") {
       const flow = this.flowOf(ws);
@@ -91,6 +104,7 @@ export class LiveRoom {
   left(ws) {
     this.flow.delete(ws);
     close(ws, 1000, "");
+    if (this.ctx.getTags(ws).includes("phone")) return;
     if (this.ctx.getTags(ws).includes("host")) {
       if (!this.host(ws)) for (const viewer of this.viewers()) this.sendState(viewer, ws);
     } else this.sendWatch(ws);
