@@ -31,7 +31,7 @@ Check("reconnect starts inside",Walk([.56,.57,.58,.59]),0);
 var changed = new EntryTracker(); changed.Update([Person(.5,.4)],line,0);changed.Update([Person(.5,.42)],line,.22);
 Check("changing line resets baseline",changed.Update([Person(.5,.56)],line with { Y1=.45,Y2=.45 },.44)+changed.Update([Person(.5,.58)],line with { Y1=.45,Y2=.45 },.66),0);
 var returner=new EntryTracker();int repeated=0;double time=0;
-foreach(double y in entry.Concat(entry.Reverse()).Concat(Enumerable.Repeat(.40,8)).Concat(entry))
+foreach(double y in entry.Concat(entry.Reverse()).Concat(Enumerable.Repeat(.40,80)).Concat(entry))
 { repeated+=returner.Update([Person(.5,y)],line,time); time+=.22; }
 Check("exit and return counts another entry",repeated,2);
 Check("line geometry rejects invalid settings",new EntryLine(0,0,0,0).Valid?1:0,0);
@@ -106,4 +106,28 @@ Check("weak detections carry a known person across",fadedCount,1);
 var rivals = new EntryTracker(); int rivalCount=0;
 for(int i=0;i<entry.Length;i++) rivalCount+=rivals.Update([Person(.52,entry[i]-.01) with { Weak=true },Person(.5,entry[i])],line,i*.1);
 Check("weak duplicate beside a clear person counts once",rivalCount,1);
+// One person must stay one arrival. Null means nobody was detected in that sample.
+int Visit(params (double From, double To, double Seconds)[] legs)
+{
+    var tracker = new EntryTracker(); int count = 0; double t = 0;
+    foreach (var (from, to, seconds) in legs)
+        for (int i = 0, n = (int)Math.Round(seconds * 10); i < n; i++, t += .1)
+            count += tracker.Update(double.IsNaN(from) ? [] : [Person(savedDoorX, savedDoorY + from + (to - from) * i / n)], savedDoor, t);
+    return count;
+}
+const double Gone = double.NaN;
+Check("lingering on the doorstep counts once",
+    Visit((-.07,.03,1.5),(.03,-.03,.4),(-.03,-.03,1.4),(-.03,.03,.4),(.03,.03,2)),1);
+Check("hidden by the counter and seen again at the door counts once",
+    Visit((-.07,.03,1.5),(Gone,Gone,2),(-.03,-.03,.5),(-.03,.03,.4),(.03,.03,1)),1);
+Check("another customer four seconds later still counts",
+    Visit((-.07,.03,1.5),(.03,.03,.3),(Gone,Gone,2.5),(-.07,.03,1.5),(.03,.03,1)),2);
+Check("another customer right behind still counts",
+    Visit((-.07,.03,1.5),(.03,.03,.3),(Gone,Gone,1.6),(-.09,.03,1.2),(.03,.03,1)),2);
+Check("stepping out for a moment while still followed counts once",
+    Visit((-.07,.03,1.5),(.03,-.09,1),(-.09,-.09,4),(-.09,.03,1.5),(.03,.03,1)),1);
+Check("leaving out of sight and coming back later counts again",
+    Visit((-.07,.03,1.5),(.03,-.09,1),(Gone,Gone,20),(-.09,.03,1.5),(.03,.03,1)),2);
+Check("already inside with the legs hidden for a moment is not an arrival",
+    Visit((.03,.03,1),(-.08,-.08,2),(.03,.03,1)),0);
 Console.WriteLine($"{checks} tracking checks passed.");

@@ -5,6 +5,8 @@ internal sealed record EntryLine(double X1, double Y1, double X2, double Y2, boo
 {
     public double Length => double.Hypot(X2 - X1, Y2 - Y1);
     public double InsideDepth => Math.Clamp(Length * .14, .035, .085);
+    // Someone nearer than this to the line is still at the door, not arriving from the street.
+    public double DoorstepDepth => Math.Min(.05, OutsideDepth * .4);
     private double OutsideDepth => Math.Clamp(Length * .50, .07, .18);
 
     public bool Valid => new[] { X1, Y1, X2, Y2 }.All(v => double.IsFinite(v) && v >= 0 && v <= 1)
@@ -47,10 +49,15 @@ internal sealed class EntryTracker
     {
         public int Id = id, Hits, Side, CandidateSide, SideHits, OutsideSamples;
         public PersonBox Box = box;
-        public double Seen = now, Vx, Vy, StableX, StableY, OutsideSince, LastOutside;
+        public double Seen = now, Vx, Vy, StableX, StableY, LastOutside, AwaySince = double.NaN;
         public bool Counted;
     }
+    // How long a person who was already counted may stay hidden and still be the same person.
+    private const double HiddenSeconds = 6;
+    // Someone followed the whole time is the same person, even after stepping out for a moment.
+    private const double AwaySeconds = 15;
     private readonly List<Track> tracks = [];
+    private readonly List<Track> hidden = [];
     private EntryLine? activeLine;
     private int nextId;
     public IReadOnlyList<(int Id, PersonBox Box)> Visible { get; private set; } = [];
@@ -59,8 +66,10 @@ internal sealed class EntryTracker
 
     public int Update(IReadOnlyList<PersonBox> detections, EntryLine? line, double now)
     {
-        if (line != activeLine) { tracks.Clear(); activeLine = line; }
+        if (line != activeLine) { tracks.Clear(); hidden.Clear(); activeLine = line; }
+        hidden.AddRange(tracks.Where(t => t.Counted && now - t.Seen > 1.5));
         tracks.RemoveAll(t => now - t.Seen > 1.5);
+        hidden.RemoveAll(t => now - t.Seen > HiddenSeconds);
         if (line?.Valid == true)
             detections = detections.Where(box => line.IsNearDoor(box.FootX, box.FootY)).ToArray();
         var candidates = new List<(double Cost, Track Track, int Detection)>();
@@ -96,7 +105,7 @@ internal sealed class EntryTracker
         for (int i = 0; i < detections.Count; i++)
             if (!assignedDetections.Contains(i) && detections[i] is { HasMotion: true, Weak: false })
             {
-                var t = new Track(++nextId, detections[i], now);
+                var t = new Track(++nextId, detections[i], now) { Counted = WasHidden(detections[i], line) };
                 tracks.Add(t); matched.Add(t);
             }
         int entries = 0;
@@ -116,18 +125,34 @@ internal sealed class EntryTracker
             if (t.SideHits < 2 && Math.Abs(distance) < .03 && !confirmedApproach) continue;
             if (side == -1)
             {
-                if (t.Side != -1) t.OutsideSince = now;
-                if (now - t.OutsideSince >= 1) t.Counted = false;
+                // Swaying on the doorstep is not leaving: count again only after a real departure.
+                if (distance > -line.DoorstepDepth) t.AwaySince = double.NaN;
+                else if (double.IsNaN(t.AwaySince)) t.AwaySince = now;
+                else if (now - t.AwaySince >= AwaySeconds) t.Counted = false;
                 t.OutsideSamples = Math.Min(2, t.OutsideSamples + 1);
                 t.LastOutside = now;
             }
             if (t.Side == -1 && side == 1 && !t.Counted
                 && line.Crosses(t.StableX, t.StableY, x, y))
             { entries++; t.Counted = true; LastEntrant = t.Box; }
+            // First seen inside: already in the shop. When someone in front hides their legs, or they
+            // walk out, their feet seem to cross the line, and that is not an arrival.
+            if (t.Side == 0 && side == 1) t.Counted = true;
             if (side == 1) t.OutsideSamples = 0;
             t.Side = side; t.StableX = x; t.StableY = y;
         }
         Visible = matched.Where(t => t.Hits >= 2).Select(t => (t.Id, t.Box)).ToArray();
         return entries;
+    }
+
+    // The counter often hides someone who just entered. Reappearing beside the door is not a new arrival;
+    // a new person is first seen farther out.
+    private bool WasHidden(PersonBox box, EntryLine? line)
+    {
+        if (line?.Valid != true || line.Distance(box.FootX, box.FootY) <= -line.DoorstepDepth) return false;
+        int match = hidden.FindIndex(t => double.Hypot(box.FootX - t.Box.FootX, box.FootY - t.Box.FootY) <= .15);
+        if (match < 0) return false;
+        hidden.RemoveAt(match);
+        return true;
     }
 }
