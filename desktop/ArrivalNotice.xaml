@@ -8,9 +8,9 @@
  <Window.Resources>
   <Style x:Key="NoticeButton" TargetType="Button">
    <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Background" Value="#293545"/>
-   <Setter Property="Foreground" Value="#F0F5FD"/>
-   <Setter Property="BorderBrush" Value="#425570"/>
+   <Setter Property="Background" Value="#263848"/>
+   <Setter Property="Foreground" Value="#EEF3F6"/>
+   <Setter Property="BorderBrush" Value="#3D5468"/>
    <Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Template">
     <Setter.Value>
@@ -21,10 +21,10 @@
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="Surface" Property="Background" Value="#354966"/>
+        <Setter TargetName="Surface" Property="Background" Value="#33485A"/>
        </Trigger>
        <Trigger Property="IsPressed" Value="True">
-        <Setter TargetName="Surface" Property="Background" Value="#233247"/>
+        <Setter TargetName="Surface" Property="Background" Value="#1B2A37"/>
        </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -32,32 +32,22 @@
    </Setter>
   </Style>
  </Window.Resources>
- <Border CornerRadius="16" Background="#1B1F27" BorderBrush="#3B4555" BorderThickness="1" Padding="16">
+ <Border CornerRadius="10" Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="2" Padding="14">
   <StackPanel>
-   <Grid>
-    <Grid.ColumnDefinitions>
-     <ColumnDefinition Width="Auto"/>
-     <ColumnDefinition Width="*"/>
-     <ColumnDefinition Width="Auto"/>
-    </Grid.ColumnDefinitions>
-    <Image Width="36" Height="36" Source="vigia.ico" VerticalAlignment="Center"/>
-    <StackPanel Grid.Column="1" Margin="11,0">
-     <TextBlock Text="Vigia Local" FontSize="12" FontWeight="SemiBold" Foreground="#ADCAFA"/>
-     <TextBlock x:Name="NoticeTitle" Margin="0,2,0,0" FontSize="20" FontWeight="SemiBold" Foreground="#F5F7FC"/>
-    </StackPanel>
-    <Button Grid.Column="2" Content="×" Width="30" Height="30" VerticalAlignment="Center"
-     AutomationProperties.Name="Fechar aviso" Background="#262C37" BorderBrush="#3B4555"
-     FontSize="18" Style="{StaticResource NoticeButton}" Click="Dismiss_Click"/>
-   </Grid>
-   <Border x:Name="PhotoPanel" Margin="0,14,0,0" Background="#10131A"
-    CornerRadius="9" BorderBrush="#353F50" BorderThickness="1" Padding="3">
-    <Image x:Name="NoticePhoto" Height="198" Stretch="Uniform"
+   <Border x:Name="PhotoPanel" Margin="0,0,0,14" Background="{StaticResource Well}">
+    <Image x:Name="NoticePhoto" MaxHeight="230" Stretch="Uniform"
      AutomationProperties.Name="Imagem da câmera no momento do aviso"/>
    </Border>
-   <Grid Margin="0,12,0,0">
-    <TextBlock x:Name="NoticeTime" FontSize="14" Foreground="#BCC6D6" VerticalAlignment="Center"/>
-    <Button Content="Abrir monitor" HorizontalAlignment="Right" Padding="11,6"
-     FontWeight="SemiBold" Style="{StaticResource NoticeButton}" Click="Open_Click"/>
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <TextBlock x:Name="NoticeTitle" FontFamily="{StaticResource Display}" FontSize="23" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="NoticeTime" Grid.Column="1" FontFamily="{StaticResource Display}" FontSize="23" Foreground="{StaticResource Accent}" Margin="12,0,0,0"/>
+   </Grid>
+   <Grid Margin="0,14,0,0">
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Button Content="Ver câmera" Height="36" FontWeight="SemiBold" Background="{StaticResource Accent}" BorderBrush="{StaticResource Accent}" Foreground="#2A1D00"
+     Click="Open_Click"/>
+    <Button Grid.Column="2" Content="Fechar" Height="36" AutomationProperties.Name="Fechar aviso" Style="{StaticResource NoticeButton}" Click="Dismiss_Click"/>
    </Grid>
   </StackPanel>
  </Border>

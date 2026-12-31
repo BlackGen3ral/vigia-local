@@ -25,14 +25,13 @@ public partial class CameraView : UserControl
     private int? focusedGridChannel;
     private Task otherTask = Task.CompletedTask;
     private bool hasVideo;
-    private bool compactPreview;
+    private bool stacked;
+    private bool editingLine;
+    private readonly ArrivalLog log = new();
     private bool previewExpanded;
     private bool gallery;
     private bool compactDisplay;
     private bool ViewingOther => showGrid || otherRequests.Length != 0;
-    private int displayedEvents;
-    private static readonly Brush LiveSignal = FrozenBrush(39, 74, 60);
-    private static readonly Brush OfflineSignal = FrozenBrush(45, 52, 66);
 
     private CameraSettings? activeSettings;
     public bool Connected => session is not null;
@@ -52,6 +51,8 @@ public partial class CameraView : UserControl
         InitializeComponent();
         Host.Text = Environment.GetEnvironmentVariable("VIGIA_CAMERA_IP") ?? "";
         refresh.Tick += (_, _) => ShowLatest();
+        ArrivalsList.ItemsSource = log.Items;
+        ShowArrivals();
     }
 
     internal void Restore(CameraSettings? settings, bool preferGrid)
@@ -150,6 +151,7 @@ public partial class CameraView : UserControl
         SetGridPreference(false);
         if (PreviewSurface.IsMouseCaptured) PreviewSurface.ReleaseMouseCapture();
         OtherPreview.Visibility = Visibility.Visible;
+        SetLineEditing(false);
         ChannelPicker.Content = $"CAM {channel} ▾";
         StartPreviews([new PreviewRequest(channel, OtherImage, OtherStatus)]);
     }
@@ -158,6 +160,7 @@ public partial class CameraView : UserControl
     {
         StopOtherPreview();
         SetGridPreference(false);
+        UpdateZoneVisibility(hasVideo);
     }
 
     private void SetGridPreference(bool enabled)
@@ -192,13 +195,13 @@ public partial class CameraView : UserControl
             };
             var label = new Border
             {
-                Background = FrozenBrush(25, 29, 37), CornerRadius = new CornerRadius(5),
+                Background = FrozenBrush(27, 42, 55), CornerRadius = new CornerRadius(5),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(6), Padding = new Thickness(7, 3, 7, 3),
                 Child = new TextBlock { Text = $"CAM {channel} · {HouseCameras[channel - 1]}", FontWeight = FontWeights.SemiBold }
             };
             label.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = PreviewTools });
-            var tile = new Grid { ClipToBounds = true, Background = FrozenBrush(13, 16, 23) };
+            var tile = new Grid { ClipToBounds = true, Background = FrozenBrush(14, 24, 33) };
             tile.Children.Add(image);
             tile.Children.Add(status);
             tile.Children.Add(label);
@@ -366,10 +369,9 @@ public partial class CameraView : UserControl
 
         NormalLayout.Visibility = largePreview ? Visibility.Collapsed : Visibility.Visible;
         ExpandedPreviewSlot.Visibility = largePreview ? Visibility.Visible : Visibility.Collapsed;
-        PreviewSurface.Cursor = largePreview ? Cursors.Arrow : Cursors.Cross;
+        if (largePreview) SetLineEditing(false);
         UpdateZoneVisibility(hasVideo);
-        PreviewHost.MinHeight = largePreview ? 0 : compactPreview ? 104 : 280;
-        PreviewBox.MaxHeight = largePreview ? double.PositiveInfinity : PreviewHeight(ActualHeight, compactPreview);
+        ArrangePage(ActualWidth, ActualHeight);
     }
 
     internal void SetCompactDisplay(bool enabled)
@@ -386,33 +388,34 @@ public partial class CameraView : UserControl
         CameraTiles.Margin = focusedGridChannel.HasValue ? new Thickness(0)
             : new Thickness(6, compactDisplay ? 6 : 49, 6, 6);
 
-    private static double PreviewHeight(double availableHeight, bool compact) =>
-        Math.Clamp(availableHeight - (compact ? 142 : 180), 104, 375);
+    private void CameraView_SizeChanged(object sender, SizeChangedEventArgs e) => ArrangePage(e.NewSize.Width, e.NewSize.Height);
 
-    private void CameraView_SizeChanged(object sender, SizeChangedEventArgs e)
+    // Wide windows give the video all the height; small ones stack the arrivals below it and scroll.
+    private void ArrangePage(double width, double height)
     {
-        if (previewExpanded || gallery || compactDisplay) return;
-        bool narrow = e.NewSize.Width < 510;
-        bool compact = e.NewSize.Width < 650 || e.NewSize.Height < 480;
-        PreviewBox.MaxHeight = PreviewHeight(e.NewSize.Height, compact);
-        Grid.SetColumnSpan(EntryCounterCard, narrow ? 2 : 1);
-        Grid.SetColumn(EntryLineCard, narrow ? 0 : 1);
-        Grid.SetColumnSpan(EntryLineCard, narrow ? 2 : 1);
-        Grid.SetRow(EntryLineCard, narrow ? 1 : 0);
-        EntryCounterCard.Margin = new Thickness(0, 4, narrow ? 0 : 5, 0);
-        EntryLineCard.Margin = new Thickness(narrow ? 0 : 5, narrow ? 8 : 4, 0, 0);
-        if (compact == compactPreview) return;
-        compactPreview = compact;
+        bool largePreview = previewExpanded || gallery || compactDisplay;
+        stacked = width < 820 || height < 440;
+        bool small = width < 560 || height < 440;
+        double margin = small ? 12 : 24;
+        PreviewBox.MaxHeight = largePreview || !stacked ? double.PositiveInfinity
+            : Math.Max(150, Math.Min((width - 2 * margin) * 9 / 16, height - (small ? 80 : 160)));
+        PreviewHost.MinHeight = largePreview || !stacked ? 0 : 150;
+        if (largePreview) return;
 
-        PageContent.Margin = compact ? new Thickness(12, 10, 12, 12) : new Thickness(32, 28, 32, 28);
-        PageHeader.Margin = new Thickness(0, 0, 0, compact ? 8 : 19);
-        PageTitle.FontSize = compact ? 20 : 31;
-        PageTitle.Margin = compact ? new Thickness(0) : new Thickness(0, 4, 0, 5);
-        ConfigureButton.Content = compact ? "Câmera" : "Configurar câmera";
-        Visibility details = compact ? Visibility.Collapsed : Visibility.Visible;
-        PageEyebrow.Visibility = PageDescription.Visibility = EmptyIcon.Visibility = details;
-        PreviewHeading.Text = compact ? "CÂMERA" : "VISUALIZAÇÃO LOCAL";
-        PreviewHost.MinHeight = compact ? 104 : 280;
+        NormalLayout.VerticalScrollBarVisibility = stacked ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        VideoRow.Height = stacked ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        ArrivalsColumn.Width = new GridLength(stacked ? 0 : Math.Clamp(width * .27, 264, 360));
+        Grid.SetColumn(ArrivalsPanel, stacked ? 0 : 1);
+        Grid.SetRow(ArrivalsPanel, stacked ? 4 : 0);
+        Grid.SetRowSpan(ArrivalsPanel, stacked ? 1 : 4);
+        ArrivalsPanel.Margin = stacked ? new Thickness(0, 24, 0, 0) : new Thickness(28, 0, 0, 0);
+        ArrivalsList.MaxHeight = stacked ? 420 : double.PositiveInfinity;
+        PageContent.Margin = new Thickness(margin, small ? 10 : 20, margin, margin);
+        PageHeader.Margin = new Thickness(0, 0, 0, small ? 8 : 16);
+        PageTitle.FontSize = small ? 20 : 28;
+        ConfigureButton.Content = small ? "Câmera" : "Configurar câmera";
+        EditLineButton.Content = small ? "Ajustar linha" : "Ajustar linha da porta";
+        EmptyIcon.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
@@ -446,11 +449,8 @@ public partial class CameraView : UserControl
         if ((PreferGrid || gallery) && int.TryParse(activeSettings.Channel, out int entrance))
             StartGrid(entrance);
         ConnectionPanel.Visibility = Visibility.Collapsed;
-        RenderSignal("CONECTANDO", "Conectando à câmera", "Aguardando resposta do gravador.", live: false);
+        RenderSignal("Conectando", "Conectando à câmera", "Aguardando resposta do gravador.", live: false);
         CameraStatus.Text = "Abrindo o vídeo na rede local…";
-        EventCount.Text = "0";
-        EventStatus.Text = "Nenhuma presença detectada.";
-        displayedEvents = 0;
         refresh.Start();
         try
         {
@@ -517,7 +517,7 @@ public partial class CameraView : UserControl
                 if (!retry || current.IsCancellationRequested) break;
                 hasVideo = false;
                 Preview.Source = null;
-                RenderSignal("RECONECTANDO", "Tentando reconectar", "O vídeo voltará quando o gravador responder.", live: false);
+                RenderSignal("Reconectando", "Tentando reconectar", "O vídeo voltará quando o gravador responder.", live: false);
 
                 if (frames > 0) { failures = 0; nextSearch = 0; }
                 int seconds = Math.Min(30, 2 << Math.Min(failures++, 4));
@@ -553,7 +553,7 @@ public partial class CameraView : UserControl
             Secret.Password = activeSettings.Password;
             session = null;
             SetConnectionControls(false);
-            RenderSignal("SEM SINAL", "Câmera desconectada", "Conecte o gravador para ver a entrada da loja.", live: false);
+            RenderSignal("Sem sinal", "Câmera desconectada", "Conecte o gravador para ver a entrada da loja.", live: false);
             if (!current.IsCancellationRequested) ConnectionPanel.Visibility = Visibility.Visible;
         }
     }
@@ -597,7 +597,8 @@ public partial class CameraView : UserControl
     private void RenderSignal(string signal, string title, string description, bool live)
     {
         SignalLabel.Text = signal;
-        SignalPill.Background = live ? LiveSignal : OfflineSignal;
+        SignalDot.Fill = (Brush)FindResource(live ? "Live" : "Muted");
+        if (!live) PeopleLabel.Text = "";
         PreviewEmpty.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         UpdateZoneVisibility(live);
         if (!live)
@@ -607,24 +608,54 @@ public partial class CameraView : UserControl
         }
     }
 
-    private void UpdateZoneVisibility(bool live) =>
-        ZoneLayer.Visibility = live && !previewExpanded && !gallery && !compactDisplay ? Visibility.Visible : Visibility.Collapsed;
+    private void UpdateZoneVisibility(bool live)
+    {
+        bool plain = live && !previewExpanded && !gallery && !compactDisplay;
+        ZoneLayer.Visibility = plain ? Visibility.Visible : Visibility.Collapsed;
+        PreviewSurface.Cursor = plain && editingLine ? Cursors.Cross : Cursors.Arrow;
+        EditLineButton.IsEnabled = live;
+        EditLineButton.Visibility = editingLine || line is null ? Visibility.Hidden : Visibility.Visible;
+        // Without a line there are no arrivals, so the video itself asks for it.
+        LineBanner.Visibility = plain && !ViewingOther && (editingLine || line is null) ? Visibility.Visible : Visibility.Collapsed;
+        LineHint.Text = !editingLine ? "Falta marcar a porta. Sem ela, o Vigia não avisa quando alguém chega."
+            : line is null ? "Arraste no chão, de um lado ao outro da porta."
+            : "Arraste no chão, de um lado ao outro da porta. A seta deve apontar para dentro da loja.";
+        ReverseButton.Visibility = editingLine && line is not null ? Visibility.Visible : Visibility.Collapsed;
+        LineBannerButton.Content = editingLine ? "Concluir" : "Marcar porta";
+    }
+
+    private void SetLineEditing(bool enabled)
+    {
+        editingLine = enabled;
+        UpdateZoneVisibility(hasVideo);
+    }
 
     private void EditLine_Click(object sender, RoutedEventArgs e)
     {
         ShowEntrancePreview();
+        SetLineEditing(!editingLine);
         InlinePreviewSlot.BringIntoView();
+    }
+
+    private void ShowArrivals()
+    {
+        EventCount.Text = log.Total.ToString();
+        EventStatus.Text = log.Items.Count == 0 ? "Ninguém entrou ainda" : $"Última às {log.Items[0].Clock}";
+        ArrivalsEmpty.Visibility = log.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowLatest(bool updateConnection = true)
     {
         while (arrivals.TryDequeue(out var entry))
         {
-            displayedEvents += entry.People;
-            EventCount.Text = displayedEvents.ToString();
-            EventStatus.Text = $"Última entrada às {entry.Time:HH:mm:ss}.";
+            log.Record(entry);
+            ShowArrivals();
+            if (!entry.Final)
+                ArrivalGlow.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromSeconds(3.5))
+                    { BeginTime = TimeSpan.FromSeconds(1) });
             Arrival?.Invoke(entry);
         }
+        if (log.StartNewDay()) ShowArrivals();
         if (updateConnection)
         {
             foreach (var request in otherRequests)
@@ -651,23 +682,24 @@ public partial class CameraView : UserControl
             Preview.Source = image;
             if (!hasVideo)
             {
-                RenderSignal("AO VIVO", "", "", live: true);
+                hasVideo = true;
+                RenderSignal("Ao vivo", "", "", live: true);
                 if (activeSettings is not null) SettingsChanged?.Invoke(activeSettings);
             }
             hasVideo = true;
             if (session?.IsCancellationRequested == false)
             {
-                string people = frame.People == 1 ? "1 pessoa na imagem" : $"{frame.People} pessoas na imagem";
-                ZoneStatus.Text = line is null ? "Linha a definir" : "Entrada no sentido da seta";
-                CameraStatus.Text = frame.Calibrating ? "Ao vivo · Calibrando a imagem. Aguarde alguns segundos."
-                    : $"Ao vivo · {people}";
+                PeopleLabel.Text = frame.Calibrating || line is null ? ""
+                    : frame.People switch { 0 => "Ninguém na porta", 1 => "1 pessoa na porta", _ => $"{frame.People} pessoas na porta" };
+                CameraStatus.Text = frame.Calibrating ? "Preparando a detecção. Leva poucos segundos."
+                    : line is null ? "Marque a porta para começar a receber avisos." : "Avisos ligados para quem cruzar a linha no sentido da seta.";
             }
         }
     }
 
     private void Zone_Down(object sender, MouseButtonEventArgs e)
     {
-        if (previewExpanded || gallery || compactDisplay || ViewingOther || !hasVideo || !PreviewSurface.CaptureMouse()) return;
+        if (!editingLine || previewExpanded || gallery || compactDisplay || ViewingOther || !hasVideo || !PreviewSurface.CaptureMouse()) return;
         dragStart = e.GetPosition(PreviewSurface);
         RenderLine(dragStart.Value, dragStart.Value, false);
     }
@@ -716,7 +748,7 @@ public partial class CameraView : UserControl
 
     private void ShowSelectedZone()
     {
-        ZoneStatus.Text = line is null ? "Linha a definir" : "Entrada no sentido da seta";
+        UpdateZoneVisibility(hasVideo);
         if (line is EntryLine selected)
             RenderLine(new Point(selected.X1*PreviewSurface.Width, selected.Y1*PreviewSurface.Height),
                 new Point(selected.X2*PreviewSurface.Width, selected.Y2*PreviewSurface.Height), selected.Reverse);

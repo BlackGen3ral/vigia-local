@@ -34,7 +34,8 @@ internal sealed record EntryLine(double X1, double Y1, double X2, double Y2, boo
     }
 }
 
-internal readonly record struct PersonBox(double X, double Y, double Width, double Height, bool HasMotion = true)
+internal readonly record struct PersonBox(double X, double Y, double Width, double Height,
+    bool HasMotion = true, bool Weak = false)
 {
     public double FootX => X + Width / 2;
     public double FootY => Y + Height * .94;
@@ -54,6 +55,8 @@ internal sealed class EntryTracker
     private int nextId;
     public IReadOnlyList<(int Id, PersonBox Box)> Visible { get; private set; } = [];
 
+    public PersonBox? LastEntrant { get; private set; }
+
     public int Update(IReadOnlyList<PersonBox> detections, EntryLine? line, double now)
     {
         if (line != activeLine) { tracks.Clear(); activeLine = line; }
@@ -71,7 +74,8 @@ internal sealed class EntryTracker
             double scale = Math.Max(.06, Math.Min(.22, Math.Max(box.Height, track.Box.Height)*.65));
             double ratio = box.Height / Math.Max(.001, track.Box.Height);
             if (distance <= scale && ratio is > .5 and < 2)
-                candidates.Add((distance / scale, track, i));
+                // Clear detections choose their track first; weak ones take what is left.
+                candidates.Add((distance / scale + (box.Weak ? 1 : 0), track, i));
         }
         var assignedTracks = new HashSet<int>();
         var assignedDetections = new HashSet<int>();
@@ -90,7 +94,7 @@ internal sealed class EntryTracker
             matched.Add(t);
         }
         for (int i = 0; i < detections.Count; i++)
-            if (!assignedDetections.Contains(i) && detections[i].HasMotion)
+            if (!assignedDetections.Contains(i) && detections[i] is { HasMotion: true, Weak: false })
             {
                 var t = new Track(++nextId, detections[i], now);
                 tracks.Add(t); matched.Add(t);
@@ -119,7 +123,7 @@ internal sealed class EntryTracker
             }
             if (t.Side == -1 && side == 1 && !t.Counted
                 && line.Crosses(t.StableX, t.StableY, x, y))
-            { entries++; t.Counted = true; }
+            { entries++; t.Counted = true; LastEntrant = t.Box; }
             if (side == 1) t.OutsideSamples = 0;
             t.Side = side; t.StableX = x; t.StableY = y;
         }

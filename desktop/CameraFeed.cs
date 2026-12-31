@@ -10,16 +10,17 @@ internal sealed record DoorZone(double Left, double Top, double Right, double Bo
 }
 
 internal sealed record CameraFrame(byte[] Jpeg, int People, bool InDoor, bool Calibrating);
-internal sealed record CameraArrival(string Id, DateTimeOffset Time, byte[]? Photo, bool SharePhoto, int People)
-{
-    public byte[]? Thumbnail => SharePhoto ? Photo : null;
-}
+// Announced immediately, then once more as Final when the group has finished entering.
+internal sealed record CameraArrival(string Id, DateTimeOffset Time, byte[]? Photo, byte[]? Thumbnail, int People, bool Final = false);
 
 internal static class CameraFeed
 {
     // OpenCV CAP_PROP_* IDs. The managed enum does not expose these two options.
     private const int OpenTimeout = 53;
     private const int ReadTimeout = 54;
+
+    // Set only by the screen tests, which play a recording at its normal pace instead of opening the recorder.
+    internal static string? Recording;
 
     public static string? LocalEndpoint(string host, string port, string channel, string login, string password) =>
         BuildEndpoint(host, port, channel, login, password, subtype: 0);
@@ -71,81 +72,150 @@ internal static class CameraFeed
     public static void Run(string endpoint, Func<EntryLine?> readLine, Func<bool> includeThumbnail,
         Action<CameraFrame> publish, Action<CameraArrival> arrival, CancellationToken token)
     {
-        using var capture = new VideoCapture(endpoint, VideoCaptureAPIs.FFMPEG, [OpenTimeout, 5000, ReadTimeout, 4000]);
+        using var capture = new VideoCapture(Recording ?? endpoint, VideoCaptureAPIs.FFMPEG, [OpenTimeout, 5000, ReadTimeout, 4000]);
         if (!capture.IsOpened()) return;
-        using var detector = new PersonDetector();
-        using var motion = new CameraMotion();
-        using var raw = new Mat();
-        using var preview = new Mat();
-        var tracker = new EntryTracker();
+        using var pipeline = new ArrivalPipeline();
+        using var latest = new LatestFrame(capture, token);
+        Mat raw = new();
         var clock = Stopwatch.StartNew();
-        var nextFrame = TimeSpan.Zero;
-        var nextDetection = TimeSpan.Zero;
-        CameraArrival? pendingArrival = null;
-        var groupDeadline = TimeSpan.Zero;
-        void PublishPending()
+        double nextPreview = 0, groupDeadline = 0;
+        CameraArrival? group = null;
+        void FinishGroup()
         {
-            if (pendingArrival is not { } group) return;
-            pendingArrival = null;
-            arrival(group);
+            if (group is not { } complete) return;
+            group = null;
+            arrival(complete with { Final = true });
         }
         try
         {
-            while (!token.IsCancellationRequested && capture.Read(raw) && !raw.Empty())
+            while (latest.Take(ref raw))
             {
-                var now = clock.Elapsed;
-                if (now >= groupDeadline) PublishPending();
-                if (now < nextFrame) continue;
-                nextFrame = now + TimeSpan.FromMilliseconds(125);
-                int width = Math.Min(640, raw.Width);
-                int height = Math.Max(1, (int)Math.Round(raw.Height * (double)width / raw.Width));
-                Cv2.Resize(raw, preview, new Size(width, height), interpolation: InterpolationFlags.Area);
-                var line = readLine();
-                if (now >= nextDetection)
+                double now = clock.Elapsed.TotalSeconds;
+                if (now >= groupDeadline) FinishGroup();
+                pipeline.Resize(raw);
+                int entries = pipeline.Analyze(raw, readLine(), now);
+                if (entries > 0)
                 {
-                    nextDetection = now + TimeSpan.FromMilliseconds(220);
-                    motion.Update(preview);
-                    var people = motion.Calibrating ? [] : detector.Find(preview);
-                    // Motion starts a track. Matching can continue through a frame without motion.
-                    var boxes = people.Select(p => new PersonBox(p.X/(double)width, p.Y/(double)height,
-                        p.Width/(double)width, p.Height/(double)height, motion.Overlaps(p))).ToArray();
-                    int entries = tracker.Update(boxes, line, now.TotalSeconds);
-                    if (entries > 0)
+                    groupDeadline = now + 1.5;
+                    if (group is null)
                     {
-                        if (pendingArrival is null)
-                        {
-                            groupDeadline = now + TimeSpan.FromSeconds(1.5);
-                            pendingArrival = new CameraArrival(Guid.NewGuid().ToString(), DateTimeOffset.Now,
-                                MakeThumbnail(raw), includeThumbnail(), entries);
-                        }
-                        else
-                            pendingArrival = pendingArrival with { People = pendingArrival.People + entries };
+                        using var closeUp = CloseUp(raw, pipeline.LastEntrant);
+                        group = new CameraArrival(Guid.NewGuid().ToString(), DateTimeOffset.Now, EncodeWithin(closeUp, 720, 400),
+                            includeThumbnail() ? EncodeWithin(closeUp, 320, 24) : null, entries);
+                        arrival(group);
                     }
+                    else group = group with { People = group.People + entries };
                 }
-                foreach (var (id, box) in tracker.Visible)
-                {
-                    var color = new Scalar(85, 240, 120);
-                    Cv2.Rectangle(preview, new Rect((int)(box.X*width), (int)(box.Y*height),
-                        Math.Max(1,(int)(box.Width*width)), Math.Max(1,(int)(box.Height*height))), color, 2);
-                    Cv2.PutText(preview, "#" + id, new Point((int)(box.X*width), Math.Max(14,(int)(box.Y*height)-5)),
-                        HersheyFonts.HersheySimplex, .5, color, 1);
-                    Cv2.Circle(preview, new Point((int)(box.FootX*width), (int)(box.FootY*height)), 4, color, -1);
-                }
+                if (now < nextPreview) continue;
+                nextPreview = now + .11;
+                var preview = pipeline.Preview;
+                foreach (var (_, box) in pipeline.Visible) DrawPerson(preview, box);
                 if (Cv2.ImEncode(".jpg", preview, out byte[] jpeg))
-                    publish(new CameraFrame(jpeg, tracker.Visible.Count, false, motion.Calibrating));
+                    publish(new CameraFrame(jpeg, pipeline.Visible.Count, false, pipeline.Calibrating));
             }
         }
-        finally { PublishPending(); }
+        finally
+        {
+            raw.Dispose();
+            FinishGroup();
+        }
     }
 
-    private static byte[]? MakeThumbnail(Mat raw)
+    // Reads the camera on its own thread so a slow analysis never leaves the picture running late.
+    private sealed class LatestFrame : IDisposable
     {
-        double scale = Math.Min(1, 320.0 / Math.Max(raw.Width, raw.Height));
+        private readonly object gate = new();
+        private readonly CancellationTokenSource stop;
+        private readonly Thread reader;
+        private Mat waiting = new();
+        private bool fresh, ended;
+
+        public LatestFrame(VideoCapture capture, CancellationToken token)
+        {
+            stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            reader = new Thread(() => Read(capture)) { IsBackground = true, Name = "Leitura da câmera" };
+            reader.Start();
+        }
+
+        private void Read(VideoCapture capture)
+        {
+            var next = new Mat();
+            try
+            {
+                while (!stop.IsCancellationRequested && capture.Read(next) && !next.Empty())
+                {
+                    lock (gate)
+                    {
+                        (waiting, next) = (next, waiting);
+                        fresh = true;
+                        Monitor.Pulse(gate);
+                    }
+                    if (Recording is not null) Thread.Sleep(31);
+                }
+            }
+            catch (OpenCVException ex) { Debug.WriteLine($"Leitura interrompida: {ex.GetType().Name}"); }
+            finally
+            {
+                next.Dispose();
+                lock (gate) { ended = true; Monitor.Pulse(gate); }
+            }
+        }
+
+        public bool Take(ref Mat target)
+        {
+            lock (gate)
+            {
+                while (!fresh && !ended) Monitor.Wait(gate);
+                if (!fresh || stop.IsCancellationRequested) return false;
+                fresh = false;
+                (waiting, target) = (target, waiting);
+                return true;
+            }
+        }
+
+        public void Dispose()
+        {
+            stop.Cancel();
+            reader.Join();
+            waiting.Dispose();
+            stop.Dispose();
+        }
+    }
+
+    // Corner marks leave the person visible inside the frame.
+    private static void DrawPerson(Mat preview, PersonBox box)
+    {
+        var color = new Scalar(92, 200, 255);
+        int left = (int)(box.X * preview.Width), top = (int)(box.Y * preview.Height);
+        int right = left + Math.Max(1, (int)(box.Width * preview.Width)), bottom = top + Math.Max(1, (int)(box.Height * preview.Height));
+        int arm = Math.Clamp((right - left) / 3, 5, 18);
+        foreach (var (x, y, dx, dy) in new[] { (left, top, 1, 1), (right, top, -1, 1), (left, bottom, 1, -1), (right, bottom, -1, -1) })
+        {
+            Cv2.Line(preview, new Point(x, y), new Point(x + dx * arm, y), color, 2, LineTypes.AntiAlias);
+            Cv2.Line(preview, new Point(x, y), new Point(x, y + dy * arm), color, 2, LineTypes.AntiAlias);
+        }
+    }
+
+    // A 16:9 crop around the person who entered, with enough of the shop to recognize the scene.
+    private static Mat CloseUp(Mat raw, PersonBox? person)
+    {
+        if (person is not { } box) return raw.Clone();
+        double height = Math.Clamp(box.Height * raw.Height * 1.5, raw.Height * .45, raw.Height);
+        double width = Math.Min(raw.Width, height * 16 / 9);
+        double x = Math.Clamp((box.X + box.Width / 2) * raw.Width - width / 2, 0, raw.Width - width);
+        double y = Math.Clamp((box.Y + box.Height / 2) * raw.Height - height / 2, 0, raw.Height - height);
+        using var area = new Mat(raw, new Rect((int)x, (int)y, (int)width, (int)height));
+        return area.Clone();
+    }
+
+    private static byte[]? EncodeWithin(Mat image, int longSide, int kilobytes)
+    {
+        double scale = Math.Min(1, longSide / (double)Math.Max(image.Width, image.Height));
         using var small = new Mat();
-        Cv2.Resize(raw, small, new Size(Math.Max(1, (int)(raw.Width * scale)),
-            Math.Max(1, (int)(raw.Height * scale))), interpolation: InterpolationFlags.Area);
-        foreach (int quality in new[] { 65, 45, 25 })
-            if (Cv2.ImEncode(".jpg", small, out byte[] bytes, [(int)ImwriteFlags.JpegQuality, quality]) && bytes.Length <= 24 * 1024)
+        Cv2.Resize(image, small, new Size(Math.Max(1, (int)(image.Width * scale)),
+            Math.Max(1, (int)(image.Height * scale))), interpolation: InterpolationFlags.Area);
+        foreach (int quality in new[] { 85, 65, 45, 25 })
+            if (Cv2.ImEncode(".jpg", small, out byte[] bytes, [(int)ImwriteFlags.JpegQuality, quality]) && bytes.Length <= kilobytes * 1024)
                 return bytes;
         return null;
     }

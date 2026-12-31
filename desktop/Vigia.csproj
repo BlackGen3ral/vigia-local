@@ -2,12 +2,15 @@
  <PropertyGroup>
   <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
   <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><Nullable>enable</Nullable>
-  <Version>1.4.14</Version><AssemblyName>VigiaLocal</AssemblyName><Product>Vigia Local</Product>
+  <Version>1.5.0</Version><AssemblyName>VigiaLocal</AssemblyName><Product>Vigia Local</Product>
   <ApplicationIcon>vigia.ico</ApplicationIcon>
  </PropertyGroup>
  <ItemGroup>
   <PackageReference Include="OpenCvSharp4.Windows" Version="4.13.0.20260627"/>
+  <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4"/>
   <PackageReference Include="System.Speech" Version="10.0.0"/>
+  <InternalsVisibleTo Include="Replay"/>
+  <InternalsVisibleTo Include="Screens"/>
   <Resource Include="vigia.ico"/>
   <EmbeddedResource Include="Assets\arrival.wav" LogicalName="Vigia.Arrival.wav"/>
   <Content Include="..\voice\*.mp3" Link="voice\%(Filename)%(Extension)"

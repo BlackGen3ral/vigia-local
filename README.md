@@ -5,7 +5,7 @@ Monitoramento de entrada para lojas, separado do Artho AI. O computador Windows 
 ## Como usar
 
 1. Instale o [Vigia Local para Windows](https://github.com/BlackGen3ral/vigia-local/releases/latest).
-2. Informe IP local, porta, canal e credenciais do gravador. Ao conectar, mantenha a entrada vazia até a calibração terminar. Arraste uma linha sobre o piso da porta. A seta indica a entrada: use **Inverter direção de entrada** para apontá-la para dentro da loja. A área antiga é preservada, mas é preciso desenhar a linha para ativar a nova contagem.
+2. Informe IP local, porta, canal e credenciais do gravador. Ao conectar, mantenha a entrada vazia até a calibração terminar. Clique em **Marcar porta** (ou **Ajustar linha da porta**) e arraste uma linha sobre o piso da porta; depois, **Concluir**. A seta indica a entrada: use **Inverter direção** para apontá-la para dentro da loja. A área antiga é preservada, mas é preciso desenhar a linha para ativar a nova contagem.
 3. Vincule a loja com a chave de instalação entregue pelo administrador do serviço. Use **Copiar código de convite** para autorizar quem deve receber avisos. O código de 12 caracteres permite vincular novos aparelhos por 7 dias. Compartilhe apenas com a equipe.
 4. Abra o painel em vigia-local.pages.dev e informe o código. No Android, [baixe o APK assinado](https://vigia-local.pages.dev/api/android/apk/latest), abra o Vigia Local e digite o código. No iPhone, use **Adicionar à Tela de Início** no Safari. Ative os avisos e use **Enviar aviso de teste** no Windows.
 5. Fechar a janela deixa o Vigia na bandeja. O PC e o gravador precisam ficar ligados. Você pode habilitar a inicialização com o Windows.
@@ -22,7 +22,9 @@ Uma tag estável no formato `v1.2.3` cria um instalador Windows, um APK Android 
 
 Para compilar localmente, use `./scripts/build-windows.ps1` com .NET 10 e Inno Setup. O site usa `npm ci` e `npm run deploy`. O Worker usa D1 com o esquema em `schema.sql` e as migrações em `migrations/` e os segredos `ENROLL_KEY`, `VAPID_PUBLIC` e `VAPID_PRIVATE`.
 
-O modelo YOLOX-S vem do [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox) e sua licença acompanha o app.
+O modelo YOLOX-S vem do [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_yolox) e sua licença acompanha o app. Ele roda pelo ONNX Runtime na placa de vídeo (DirectML) e, quando não há uma compatível, no processador. A análise amplia a região da porta na resolução original da câmera.
+
+O painel **Chegadas hoje** guarda horários e quantidades do dia em `chegadas-hoje.json`, na pasta de dados do app. As fotos dessa lista ficam só na memória e somem ao encerrar.
 
 ## Migração da contagem 1.3.0
 
@@ -38,4 +40,4 @@ Depois de receber vídeo, o Vigia guarda nas configurações protegidas um resum
 
 O IP novo é salvo depois do primeiro quadro. A linha de entrada é mantida e as prévias seguem a nova conexão. As tentativas de vídeo chegam a intervalos de 30 segundos e a busca de endereços se repete após pelo menos um minuto enquanto o gravador estiver ausente. Gravadores sem identificador compatível usam o IP configurado. Para mudanças fora da faixa, atualize o IP manualmente ou reserve o endereço do gravador no DHCP.
 
-Execute os testes com dotnet run --project tests/Recovery e dotnet run --project tests/Tracking.
+Execute os testes com dotnet run --project tests/Recovery e dotnet run --project tests/Tracking. Com uma gravação da entrada, `tests/Replay <vídeo>` mede a contagem em condições difíceis (use `--cpu` para testar sem placa de vídeo) e `tests/Screens <vídeo> <pasta>` gera imagens das telas sem usar as configurações da loja.

@@ -9,8 +9,9 @@ internal sealed record WindowLayout(double Width, double Height, bool Maximized,
 internal sealed record LocalSettings(string? Writer = null, CameraSettings? Camera = null, bool IncludeThumbnail = false,
     WindowLayout? Window = null, WindowCorner PinnedCorner = WindowCorner.None, string? PinnedMonitor = null)
 {
-    private static readonly string DirectoryPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vigia Local");
+    // Tests point this at an empty folder so they never touch the store's settings.
+    internal static readonly string DirectoryPath = Environment.GetEnvironmentVariable("VIGIA_DATA_DIR") is { Length: > 0 } custom
+        ? custom : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vigia Local");
     private static readonly string FilePath = Path.Combine(DirectoryPath, "settings.dat");
 
     public static LocalSettings Load()

@@ -9,7 +9,7 @@ namespace Vigia;
 public partial class ArrivalNotice : Window
 {
     private readonly Action openMonitor;
-    private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private System.Drawing.Rectangle workArea;
 
     internal ArrivalNotice(string title, DateTimeOffset time, ImageSource? photo, Action openMonitor)
@@ -17,7 +17,7 @@ public partial class ArrivalNotice : Window
         this.openMonitor = openMonitor;
         InitializeComponent();
         NoticeTitle.Text = title;
-        NoticeTime.Text = time.ToString("HH:mm:ss");
+        NoticeTime.Text = time.ToString("HH:mm");
         NoticePhoto.Source = photo;
         PhotoPanel.Visibility = photo is null ? Visibility.Collapsed : Visibility.Visible;
         dismissTimer.Tick += (_, _) => Close();

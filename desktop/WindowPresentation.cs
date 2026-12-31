@@ -22,9 +22,9 @@ internal static class WindowPresentation
         var handle = new WindowInteropHelper(window).Handle;
         // DWM colors use COLORREF (00BBGGRR).
         SetAttribute(20, 1);          // Immersive dark mode
-        SetAttribute(34, 0x0041332C); // Border
-        SetAttribute(35, 0x00221915); // Caption
-        SetAttribute(36, 0x00F7F3F0); // Caption text
+        SetAttribute(34, 0x005A4833); // Border
+        SetAttribute(35, 0x00372A1B); // Caption
+        SetAttribute(36, 0x00F6F3EE); // Caption text
 
         void SetAttribute(int attribute, uint value) =>
             DwmSetWindowAttribute(handle, attribute, ref value, sizeof(uint));

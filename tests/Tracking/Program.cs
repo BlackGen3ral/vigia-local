@@ -83,4 +83,27 @@ staleApproach.Update([Person(savedDoorX,savedDoorY-.064)],savedDoor,0);
 staleApproach.Update([Person(savedDoorX,savedDoorY-.037)],savedDoor,.22);
 Check("stale outside samples cannot confirm a weak crossing",
     staleApproach.Update([Person(savedDoorX,savedDoorY+.024)],savedDoor,.85),0);
+// The graphics card path analyzes about ten frames per second.
+int WalkFast(double[] ys)
+{
+    var tracker = new EntryTracker(); int count = 0;
+    for (int i=0;i<ys.Length;i++) count += tracker.Update([Person(.5,ys[i])],line,i*.1);
+    return count;
+}
+double[] slowEntry = Enumerable.Range(0,30).Select(i => .42 + i*.005).ToArray();
+Check("entry at ten samples per second",WalkFast(slowEntry),1);
+Check("exit at ten samples per second",WalkFast(slowEntry.Reverse().ToArray()),0);
+Check("standing on the line at ten samples per second",
+    WalkFast(Enumerable.Range(0,60).Select(i => .5 + .012*Math.Sin(i*1.7)).ToArray()),0);
+Check("entry, jitter and staying inside counts once",
+    WalkFast(slowEntry.Concat(Enumerable.Range(0,40).Select(i => .53 + .02*Math.Sin(i*1.3))).ToArray()),1);
+var weak = new EntryTracker();
+Check("weak detection cannot start a person",
+    weak.Update([Person(.5,.46) with { Weak=true }],line,0)+weak.Update([Person(.5,.54) with { Weak=true }],line,.22),0);
+var faded = new EntryTracker(); int fadedCount=0;
+for(int i=0;i<entry.Length;i++) fadedCount+=faded.Update([Person(.5,entry[i]) with { Weak=i>=2, HasMotion=i<2 }],line,i*.1);
+Check("weak detections carry a known person across",fadedCount,1);
+var rivals = new EntryTracker(); int rivalCount=0;
+for(int i=0;i<entry.Length;i++) rivalCount+=rivals.Update([Person(.52,entry[i]-.01) with { Weak=true },Person(.5,entry[i])],line,i*.1);
+Check("weak duplicate beside a clear person counts once",rivalCount,1);
 Console.WriteLine($"{checks} tracking checks passed.");

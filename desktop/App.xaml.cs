@@ -9,6 +9,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (Vigia.MainWindow.Quiet) return;
         instance = new Mutex(true, @"Local\VigiaLocal.Desktop", out bool first);
         if (!first)
         {

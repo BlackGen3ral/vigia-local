@@ -32,6 +32,8 @@ public partial class MainWindow : Window
     private bool maximizedBeforeMinimize;
     private bool cornerPlacementPending;
     private bool updatingPositionControls;
+    private int announcedPeople;
+    internal static bool Quiet; // Screen tests must not sound or pop up like a real arrival.
     private bool IsWindowPinned => settings.PinnedCorner != WindowCorner.None;
 
     public MainWindow()
@@ -81,9 +83,14 @@ public partial class MainWindow : Window
         };
         Camera.Arrival += async entry =>
         {
-            string title = entry.People == 1 ? "Uma pessoa chegou" : $"{entry.People} pessoas chegaram";
-            ShowArrivalNotice(title, entry.Time, ArrivalNotice.DecodePhoto(entry.Photo), entry.People);
-            if (settings.Writer is null) return;
+            // The first person is announced at once; a group is announced again only if it grew.
+            if (!entry.Final || entry.People > announcedPeople)
+            {
+                announcedPeople = entry.People;
+                string title = entry.People == 1 ? "Uma pessoa chegou" : $"{entry.People} pessoas chegaram";
+                ShowArrivalNotice(title, entry.Time, ArrivalNotice.DecodePhoto(entry.Photo), entry.People);
+            }
+            if (!entry.Final || settings.Writer is null) return;
             try { await CloudRelay.Arrival(settings.Writer, entry); }
             catch { CloudStatus.Text = "Aviso local. Não foi possível encaminhar ao celular."; }
         };
@@ -197,6 +204,7 @@ public partial class MainWindow : Window
 
     private void ShowArrivalNotice(string title, DateTimeOffset time, ImageSource? photo, int people)
     {
+        if (Quiet) return;
         arrivalNotice?.Close();
         var notice = new ArrivalNotice(title, time, photo, () =>
         {
@@ -220,7 +228,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void ShowPage(int page)
+    internal void ShowPage(int page)
     {
         activePage = page;
         Camera.Visibility = page is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;
@@ -234,7 +242,7 @@ public partial class MainWindow : Window
         {
             bool selected = index == page;
             navigation[index].Background = selected ? (Brush)FindResource("SurfaceRaised") : Brushes.Transparent;
-            navigation[index].BorderBrush = selected ? (Brush)FindResource("Hairline") : Brushes.Transparent;
+            navigation[index].Foreground = (Brush)FindResource(selected ? "Accent" : "Ink");
         }
     }
 
@@ -252,19 +260,19 @@ public partial class MainWindow : Window
         if (compact == compactNavigation) return;
         compactNavigation = compact;
 
-        NavigationColumn.Width = new GridLength(compact ? 56 : 215);
-        Sidebar.Padding = compact ? new Thickness(7, 10, 7, 8) : new Thickness(16, 25, 16, 17);
-        SidebarBrand.Margin = compact ? new Thickness(0, 0, 0, 10) : new Thickness(4, 0, 0, 31);
+        NavigationColumn.Width = new GridLength(compact ? 56 : 204);
+        Sidebar.Padding = compact ? new Thickness(7, 10, 7, 8) : new Thickness(12, 22, 12, 18);
+        SidebarBrand.Margin = compact ? new Thickness(7, 0, 0, 12) : new Thickness(8, 0, 0, 28);
         Visibility labels = compact ? Visibility.Collapsed : Visibility.Visible;
-        SidebarBrandText.Visibility = SidebarHeading.Visibility = SidebarPrivacy.Visibility = labels;
+        SidebarBrandText.Visibility = SidebarPrivacy.Visibility = labels;
         MonitorNavLabel.Visibility = CamerasNavLabel.Visibility = TeamNavLabel.Visibility = SettingsNavLabel.Visibility = labels;
         foreach (Button button in new[] { MonitorNav, CamerasNav, TeamNav, SettingsNav })
         {
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             button.Padding = compact ? new Thickness(0) : new Thickness(14, 8, 14, 8);
-            button.MinHeight = compact ? 36 : 43;
+            button.MinHeight = compact ? 36 : 42;
         }
-        TeamContent.Margin = SettingsContent.Margin = compact ? new Thickness(12) : new Thickness(32, 28, 32, 28);
+        TeamContent.Margin = SettingsContent.Margin = compact ? new Thickness(16) : new Thickness(32, 24, 32, 24);
     }
 
     private void UpdateWorkspace()
