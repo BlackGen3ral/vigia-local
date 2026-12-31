@@ -87,6 +87,10 @@ public partial class CameraView : UserControl
     internal string? PhoneEndpoint(int channel) => hasVideo && activeSettings is { } camera
         ? CameraFeed.PreviewEndpoint(camera.Host, camera.Port, channel.ToString(), camera.Login, camera.Password) : null;
 
+    // People far from the outdoor cameras are too small in the light picture.
+    internal string? WatchEndpoint(int channel) => channel == SafetyWatch.GarageCamera ? PhoneEndpoint(channel) : hasVideo && activeSettings is { } camera
+        ? CameraFeed.LocalEndpoint(camera.Host, camera.Port, channel.ToString(), camera.Login, camera.Password) : null;
+
     internal void Resume() => Connect_Click(this, new RoutedEventArgs());
 
     private void Expand_Click(object sender, RoutedEventArgs e) => ExpandRequested?.Invoke();

@@ -34,6 +34,7 @@ public partial class MainWindow
             OutsideOptions.Children.Add(option);
         }
         updatingSafety = false;
+        settings = settings with { Safety = Safety with { GateDay = GateWatch.Usable(Safety.GateDay), GateNight = GateWatch.Usable(Safety.GateNight) } };
         UpdateSafety();
     }
 
@@ -56,12 +57,12 @@ public partial class MainWindow
         OutsideAlert.IsChecked = current.Outside;
         OutsideHours.SelectedIndex = Math.Max(0, Array.FindIndex(WatchHours, item => item.From == current.From && item.To == current.To));
         OutsideOptions.Visibility = OutsideHours.Visibility = current.Outside ? Visibility.Visible : Visibility.Collapsed;
-        foreach (CheckBox option in OutsideOptions.Children) option.IsChecked = (current.OutsideCameras ?? [3, 4]).Contains((int)option.Tag);
+        foreach (CheckBox option in OutsideOptions.Children) option.IsChecked = current.Watched.Contains((int)option.Tag);
         updatingSafety = false;
 
         if (current.Gate && current.GateReady || current.Outside)
         {
-            var watch = new SafetyWatch(current, Camera.PhoneEndpoint);
+            var watch = new SafetyWatch(current, Camera.WatchEndpoint);
             watch.Notice += notice => Dispatcher.BeginInvoke(() => { if (safety == watch) ShowSafetyNotice(notice); });
             watch.GateChanged += _ => Dispatcher.BeginInvoke(() => { if (safety == watch) ShowGateState(); });
             // Remember the gate in today's light without restarting the watch.
@@ -82,7 +83,7 @@ public partial class MainWindow
         {
             GateState.Closed => "Portão fechado agora.",
             GateState.Open => "Portão aberto agora.",
-            _ => "Aguardando uma imagem clara do portão."
+            _ => "Sem imagem clara do portão agora. No escuro o Vigia não consegue vigiar o portão."
         };
 
     private async void ShowSafetyNotice(SafetyNotice notice)

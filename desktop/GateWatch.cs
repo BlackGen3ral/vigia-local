@@ -16,6 +16,8 @@ internal sealed record WatchArea(double X, double Y, double Width, double Height
 internal sealed class GateWatch : IDisposable
 {
     private const int Side = 160, Cells = 4, Cell = Side / Cells, Slack = 4;
+    // A dim part this flat is just darkness: it says nothing about the gate.
+    private const double Dim = 50, Flat = 6;
     private const double OpenShare = .35, ClosedShare = .20, SameTexture = .45;
     private readonly WatchArea area;
     private Mat? day, night;
@@ -39,7 +41,7 @@ internal sealed class GateWatch : IDisposable
     public bool Learn(Mat frame, double now)
     {
         using var view = View(frame);
-        if (Texture(view) < 2) return false;
+        if (Texture(view) < 2 || !Visible(view)) return false;
         bool dark = IsNight(frame);
         Keep(view, dark);
         (nightMode, modeSince, lastClosed, lastLearned) = (dark, now, now, now);
@@ -59,7 +61,7 @@ internal sealed class GateWatch : IDisposable
             // is how it looks closed in the new light.
             if (State == GateState.Closed && now - lastClosed < 120)
             {
-                if (now - modeSince < 20 || Texture(view) < 2) return false;
+                if (now - modeSince < 20 || Texture(view) < 2 || !Visible(view)) return false;
                 Keep(view, dark);
                 lastClosed = lastLearned = now;
                 return true;
@@ -100,14 +102,43 @@ internal sealed class GateWatch : IDisposable
         return view;
     }
 
-    // Cameras drop color when night vision turns on.
+    // Cameras drop color when night vision turns on, but some keep a slight tint over the whole picture.
     private static bool IsNight(Mat frame)
     {
         using var small = new Mat();
         Cv2.Resize(frame, small, new Size(64, 36), interpolation: InterpolationFlags.Area);
-        using var hsv = new Mat();
-        Cv2.CvtColor(small, hsv, ColorConversionCodes.BGR2HSV);
-        return Cv2.Mean(hsv).Val1 < 9;
+        double color = 0, light = 0;
+        for (int y = 0; y < small.Height; y++)
+        for (int x = 0; x < small.Width; x++)
+        {
+            var pixel = small.At<Vec3b>(y, x);
+            int most = Math.Max(pixel.Item0, Math.Max(pixel.Item1, pixel.Item2));
+            light += most;
+            color += most - Math.Min(pixel.Item0, Math.Min(pixel.Item1, pixel.Item2));
+        }
+        return color <= light * .08;
+    }
+
+    private static bool Dark(Mat part) => Cv2.Mean(part).Val0 < Dim && Texture(part) < Flat;
+
+    // At least half of the gate can be told from the darkness.
+    private static bool Visible(Mat view)
+    {
+        int seen = 0;
+        for (int row = 0; row < Cells; row++)
+        for (int column = 0; column < Cells; column++)
+        {
+            using var part = new Mat(view, new Rect(column * Cell, row * Cell, Cell, Cell));
+            if (!Dark(part)) seen++;
+        }
+        return seen >= Cells * Cells / 2;
+    }
+
+    // Older versions could keep a picture too dark to show the gate.
+    public static byte[]? Usable(byte[]? reference)
+    {
+        using var view = Decode(reference);
+        return view is not null && Visible(view) ? reference : null;
     }
 
     private static double Texture(Mat view)
@@ -119,7 +150,7 @@ internal sealed class GateWatch : IDisposable
     // Share of the gate that no longer looks like the reference; null when there is nothing to compare.
     private static double? Compare(Mat reference, Mat current)
     {
-        if (Cv2.Mean(current).Val0 < 8) return null;
+        if (!Visible(current)) return null;
         int usable = 0, changed = 0;
         using var result = new Mat();
         for (int row = 0; row < Cells; row++)
@@ -129,8 +160,9 @@ internal sealed class GateWatch : IDisposable
             var inner = new Rect(place.X + Slack, place.Y + Slack, Cell - 2 * Slack, Cell - 2 * Slack);
             using var known = new Mat(reference, inner);
             if (Texture(known) < 3) continue;
-            usable++;
             using var seen = new Mat(current, place);
+            if (Dark(seen)) continue;
+            usable++;
             if (Texture(seen) < 1.5) { changed++; continue; }
             // A little slack forgives a camera that shakes in the wind.
             Cv2.MatchTemplate(seen, known, result, TemplateMatchModes.CCoeffNormed);

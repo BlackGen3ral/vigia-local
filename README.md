@@ -30,7 +30,7 @@ O serviço confere a cada minuto se o computador continua enviando sinal. Depois
 
 ## Garagem e área externa
 
-Vem desligado. Em **Equipe e avisos**, o Vigia pode avisar quando o portão da garagem fica aberto e quando há uma pessoa nas câmeras externas. O portão é aprendido fechado: marque a área dele na imagem e confirme. O app compara a textura dessa área com a referência; algo parado na frente do portão pode ser confundido com portão aberto. A referência da visão noturna é aprendida sozinha se o portão estiver fechado quando a câmera mudar de modo com o app aberto. Esses avisos não entram na contagem de chegadas.
+Vem desligado. Em **Equipe e avisos**, o Vigia pode avisar quando o portão da garagem fica aberto e quando há uma pessoa na área externa. A piscina só é vigiada se você marcar a opção. O portão é aprendido fechado: marque a área dele na imagem e confirme. O app compara a textura dessa área com a referência; algo parado na frente do portão pode ser confundido com portão aberto. A referência da visão noturna é aprendida sozinha se o portão estiver fechado e visível quando a câmera mudar de modo com o app aberto. Se estiver escuro demais para ver o portão, o Vigia não avisa: para vigiar à noite, ilumine o portão. Esses avisos não entram na contagem de chegadas.
 
 `tests/Watch` simula essas situações com imagens que ficam fora do repositório.
 

@@ -9,6 +9,8 @@ internal sealed record SafetySettings(bool Gate = false, WatchArea? GateArea = n
 {
     public static readonly WatchArea UsualGate = new(.165, .02, .255, .30);
     public bool GateReady => GateArea is { Valid: true } && (GateDay ?? GateNight) is not null;
+    // The pool is watched only by whoever ticks it.
+    public int[] Watched => OutsideCameras ?? [4];
     public bool Active(int hour) => From == To || (From < To ? hour >= From && hour < To : hour >= From || hour < To);
 }
 
@@ -17,7 +19,7 @@ internal sealed record SafetyNotice(string Id, string Kind, string Title, string
     public bool Danger => Kind is "gate" or "pool" or "outside";
 }
 
-// Follows the garage gate and the outdoor cameras through their light streams. Nothing is recorded.
+// Follows the garage gate (light stream) and the outdoor cameras (full stream). Nothing is recorded.
 internal sealed class SafetyWatch : IDisposable
 {
     internal const int GarageCamera = 2;
@@ -48,7 +50,7 @@ internal sealed class SafetyWatch : IDisposable
         (this.settings, this.endpoint) = (settings, endpoint);
         if (settings.Gate && settings.GateReady) Start(GarageCamera, FollowGate);
         if (settings.Outside)
-            foreach (var place in Outdoor.Where(item => (settings.OutsideCameras ?? [3, 4]).Contains(item.Camera)))
+            foreach (var place in Outdoor.Where(item => settings.Watched.Contains(item.Camera)))
                 Start(place.Camera, (address, feed, token) => FollowOutside(place, address, feed, token));
     }
 

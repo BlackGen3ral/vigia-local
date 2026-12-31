@@ -50,18 +50,35 @@ using (var gate = Closed())
     gate.Update(black, 80);
     Check("imagem preta não vira portão aberto", gate.State == GateState.Unknown);
 }
+foreach (double open in new[] { 0, 1 })
+{
+    // Night vision that does not reach the gate: nearly black, with a slight tint, as in the real garage.
+    using var gate = Closed();
+    using var frame = garage.Clone(); Slide(frame, open);
+    using var dark = Night(frame, .04);
+    Cv2.Add(dark, new Scalar(26, 28, 27), dark);
+    Noise(dark, 2);
+    var states = new HashSet<GateState>();
+    for (int t = 1; t < 400; t += 2) { gate.Update(dark, t); states.Add(gate.State); }
+    Check($"portão {(open == 0 ? "fechado" : "aberto")} no escuro: não dá para ver, então não avisa", !states.Contains(GateState.Open) && gate.State == GateState.Unknown && gate.References.Night is null);
+    Check("não aprende o portão no escuro", !gate.Learn(dark, 500));
+    gate.Update(garage, 600);
+    Check("volta a ver quando clareia", gate.State == GateState.Closed);
+}
 using (var gate = Closed())
 {
     // From noon to dusk, one step per ten minutes, never touching the gate.
-    bool stayed = true;
+    bool stayed = true, opened = false;
+    double unseen = 0;
     for (int i = 0; i < 40; i++)
     {
         using var frame = garage.Clone();
         frame.ConvertTo(frame, -1, 1 - i * .02, 0);
         gate.Update(frame, i * 610);
-        stayed &= gate.State == GateState.Closed;
+        opened |= gate.State == GateState.Open;
+        if (gate.State != GateState.Closed) { stayed = false; unseen = Math.Max(unseen, 1 - i * .02); }
     }
-    Check("a tarde inteira escurecendo continua fechado", stayed);
+    Check("a tarde inteira escurecendo nunca parece aberto", !opened && unseen < .35, stayed ? "" : $"deixa de enxergar com {unseen:P0} da luz");
 }
 
 using var detector = new PersonDetector();
@@ -114,12 +131,13 @@ finally { try { File.Delete(film); } catch (IOException) { } }
 // A camera that never answers is reported once.
 SafetyWatch.LostSeconds = 2;
 var lost = new System.Collections.Concurrent.ConcurrentQueue<SafetyNotice>();
-using (var watch = new SafetyWatch(new SafetySettings(Outside: true, OutsideCameras: [4]), _ => film + ".nenhum"))
+using (var watch = new SafetyWatch(new SafetySettings(Outside: true), _ => film + ".nenhum"))
 {
     watch.Notice += lost.Enqueue;
     Thread.Sleep(12000);
 }
 Check("câmera sem imagem avisa uma vez", lost.Count == 1 && lost.First() is { Kind: "camera4", Danger: false, Title: "Câmera da área externa parou" }, $"{lost.Count} aviso(s)");
+Check("piscina só quando marcada", !new SafetySettings(Outside: true).Watched.Contains(3) && new SafetySettings(Outside: true, OutsideCameras: [3, 4]).Watched.Contains(3));
 Check("horário que passa da meia-noite", new SafetySettings(From: 18, To: 8) is var night && night.Active(23) && night.Active(3) && !night.Active(12) && new SafetySettings().Active(12));
 Console.WriteLine(failures == 0 ? "Tudo certo." : $"{failures} falha(s).");
 return failures == 0 ? 0 : 1;
