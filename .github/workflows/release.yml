@@ -51,7 +51,7 @@ jobs:
             if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'Essa versão Windows já existe.' }
             gh release upload $env:VIGIA_TAG dist/VigiaLocal-Setup.exe dist/SHA256SUMS.txt --clobber
           } else {
-            $tagOptions = if ($env:GITHUB_REF_TYPE -eq 'tag') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
+            [string[]]$tagOptions = if ($env:GITHUB_REF_TYPE -eq 'tag') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
             gh release create $env:VIGIA_TAG dist/VigiaLocal-Setup.exe dist/SHA256SUMS.txt @tagOptions --title "Vigia Local $env:VIGIA_TAG" --generate-notes --latest
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
