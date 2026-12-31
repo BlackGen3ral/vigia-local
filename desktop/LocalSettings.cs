@@ -8,7 +8,8 @@ internal sealed record CameraSettings(string Host, string Port, string Channel, 
 internal sealed record WindowLayout(double Width, double Height, bool Maximized, bool CameraExpanded, bool CameraGrid = false);
 internal sealed record LocalSettings(string? Writer = null, CameraSettings? Camera = null, bool IncludeThumbnail = false,
     WindowLayout? Window = null, WindowCorner PinnedCorner = WindowCorner.None, string? PinnedMonitor = null,
-    bool LiveOnPhone = false, int[]? LiveCameras = null, bool PasswordSet = false)
+    bool LiveOnPhone = false, int[]? LiveCameras = null, bool PasswordSet = false,
+    SafetySettings? Safety = null)
 {
     // Tests point this at an empty folder so they never touch the store's settings.
     internal static readonly string DirectoryPath = Environment.GetEnvironmentVariable("VIGIA_DATA_DIR") is { Length: > 0 } custom

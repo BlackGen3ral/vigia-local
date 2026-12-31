@@ -4,6 +4,8 @@ export { StoreAccess } from "./access.js";
 
 const encoder = new TextEncoder();
 const tokenPattern = /^[a-f0-9]{64}$/;
+// Notices about the building. They never count as people entering.
+const alertKinds = ["gate", "pool", "outside"];
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const error = (message, status) => json({ error: message }, status);
 
@@ -197,7 +199,7 @@ async function api(request, env, ctx) {
   if (writer && path === "/api/events") {
     let event;
     try { event = await body(request, 35 * 1024); } catch { return error("Evento inválido.", 400); }
-    if (!event || !/^[a-f0-9-]{36}$/.test(event.id ?? "") || !["arrival", "test"].includes(event.kind))
+    if (!event || !/^[a-f0-9-]{36}$/.test(event.id ?? "") || !["arrival", "test", ...alertKinds].includes(event.kind))
       return error("Evento inválido.", 400);
     const people = event.kind === "arrival" ? (event.people ?? 1) : 1;
     if (!Number.isSafeInteger(people) || people < 1 || people > 1000) return error("Contagem inválida.", 400);
@@ -208,7 +210,7 @@ async function api(request, env, ctx) {
        SELECT ?,?,?,?,?, CASE WHEN ?='arrival'
          THEN CASE WHEN last_arrival_notice <= ? THEN 1 ELSE 0 END
          ELSE 1 END FROM stores WHERE id=?
-       AND (?='arrival' OR NOT EXISTS(SELECT 1 FROM events WHERE store=? AND kind='test' AND time>?))
+       AND (?<>'test' OR NOT EXISTS(SELECT 1 FROM events WHERE store=? AND kind='test' AND time>?))
        RETURNING notified`
     ).bind(event.id, store, now, event.kind, people, event.kind, now - 20000, store,
       event.kind, store, now - 3500).all();
@@ -226,10 +228,13 @@ async function api(request, env, ctx) {
     return json({ ok: true, accepted, notified: shouldNotify, push });
   }
   if (method === "GET" && path === "/api/events") {
-    const cursor = Number(new URL(request.url).searchParams.get("after"));
+    const query = new URL(request.url).searchParams;
+    const cursor = Number(query.get("after"));
+    // Older apps would show any unknown notice as someone entering, so they do not receive these.
+    const kinds = query.get("alerts") === "1" ? "" : " AND e.kind IN ('arrival','test')";
     const after = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 0;
     const { results } = await env.DB.prepare(
-      "SELECT e.id,e.time,e.kind,e.people,e.notified,t.token IS NOT NULL AS hasThumbnail FROM events e LEFT JOIN event_thumbnails t ON e.store=t.store AND e.id=t.event_id AND t.expires_at>? WHERE e.store=? AND e.time>? ORDER BY e.time DESC LIMIT 60"
+      `SELECT e.id,e.time,e.kind,e.people,e.notified,t.token IS NOT NULL AS hasThumbnail FROM events e LEFT JOIN event_thumbnails t ON e.store=t.store AND e.id=t.event_id AND t.expires_at>? WHERE e.store=? AND e.time>?${kinds} ORDER BY e.time DESC LIMIT 60`
     ).bind(now, store, Math.max(after, now - 14 * 86400000)).all();
     const events = results.map(event => ({ ...event, hasThumbnail: Boolean(event.hasThumbnail), notified: Boolean(event.notified) }));
     return json({ events, totalEntries: record.total_entries, countingSince: record.counting_since, noticeIntervalSeconds: 20, lastSeen: record.last_seen, online: now - record.last_seen < 95000 });

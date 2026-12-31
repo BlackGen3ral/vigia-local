@@ -75,6 +75,30 @@
      </Border>
      <Border Style="{StaticResource Section}">
       <StackPanel>
+       <TextBlock Text="Garagem e área externa" Style="{StaticResource SectionTitle}"/>
+       <TextBlock Text="O aviso aparece aqui e no celular, enquanto este computador estiver ligado." Style="{StaticResource Help}" Margin="0,8,0,0"/>
+       <CheckBox x:Name="GateAlert" Content="Avisar se o portão da garagem ficar aberto" Click="GateAlert_Click" Margin="0,15,0,0"/>
+       <StackPanel x:Name="GateOptions" Margin="52,8,0,0" Visibility="Collapsed">
+        <ComboBox x:Name="GateDelay" AutomationProperties.Name="Quando avisar do portão" MinWidth="240" HorizontalAlignment="Left" SelectionChanged="GateDelay_SelectionChanged"/>
+        <TextBlock x:Name="GateStatus" Style="{StaticResource Help}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="GateSetup" Visibility="Collapsed" Margin="0,10,0,0">
+         <Canvas x:Name="GateCanvas" Width="480" Height="270" HorizontalAlignment="Left" Background="{StaticResource Well}" ClipToBounds="True" Cursor="Cross"
+          AutomationProperties.Name="Imagem da garagem" MouseLeftButtonDown="GateCanvas_MouseDown" MouseMove="GateCanvas_MouseMove" MouseLeftButtonUp="GateCanvas_MouseUp">
+          <Image x:Name="GateImage" Width="{Binding ElementName=GateCanvas, Path=Width}" Height="{Binding ElementName=GateCanvas, Path=Height}" Stretch="Fill"/>
+          <Border x:Name="GateMark" BorderBrush="{StaticResource AccentSoft}" BorderThickness="2" CornerRadius="4" Background="#335B95FF" IsHitTestVisible="False"/>
+         </Canvas>
+         <Button x:Name="GateClosedButton" Content="Este é o portão fechado" Click="GateClosed_Click" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+        </StackPanel>
+        <Button x:Name="GatePictureButton" Content="Mostrar a garagem" Click="GatePicture_Click" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+       </StackPanel>
+       <CheckBox x:Name="OutsideAlert" Content="Avisar se houver uma pessoa na área externa" Click="OutsideAlert_Click" Margin="0,18,0,0"/>
+       <StackPanel x:Name="OutsideOptions" Margin="52,0,0,0" Visibility="Collapsed"/>
+       <ComboBox x:Name="OutsideHours" AutomationProperties.Name="Horário dos avisos da área externa" MinWidth="240" HorizontalAlignment="Left" Margin="52,12,0,0"
+        Visibility="Collapsed" SelectionChanged="OutsideHours_SelectionChanged"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Section}">
+      <StackPanel>
        <TextBlock Text="No celular" Style="{StaticResource SectionTitle}"/>
        <TextBlock Text="Abra vigia-local.pages.dev, toque em Abrir painel e digite a senha da loja. Depois, ative os avisos neste aparelho." Style="{StaticResource Help}" Margin="0,8,0,0"/>
       </StackPanel>

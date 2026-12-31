@@ -27,6 +27,13 @@ internal static class CloudRelay
         jpeg = entry.Thumbnail is null ? null : Convert.ToBase64String(entry.Thumbnail)
     });
 
+    public static Task Alert(string writer, SafetyNotice notice, bool photo) => Send("events", writer, new
+    {
+        id = notice.Id,
+        kind = notice.Kind,
+        jpeg = photo && notice.Thumbnail is not null ? Convert.ToBase64String(notice.Thumbnail) : null
+    });
+
     internal sealed record PushStatus(int Subscribed, int Accepted);
     internal sealed record TestResult(bool Accepted, PushStatus? Push);
 

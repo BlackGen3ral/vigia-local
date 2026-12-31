@@ -37,7 +37,19 @@ final class ArrivalVoice {
         return people == 1 ? "Uma pessoa chegou." : people + " pessoas chegaram.";
     }
 
-    boolean announce(int people, String channelId) {
+    // Title and sentence of a notice about the building; null for people entering.
+    static String[] place(String kind) {
+        return switch (kind) {
+            case "gate" -> new String[] {"Portão da garagem aberto", "O portão da garagem está aberto."};
+            case "pool" -> new String[] {"Pessoa na piscina", "Tem uma pessoa na piscina."};
+            case "outside" -> new String[] {"Pessoa na área externa", "Tem uma pessoa na área externa."};
+            default -> null;
+        };
+    }
+
+    boolean announce(int people, String channelId) { return announce(message(people), people + ".mp3", channelId); }
+
+    boolean announce(String text, String clipName, String channelId) {
         if (closed) return false;
         var notifications = context.getSystemService(NotificationManager.class);
         var audio = context.getSystemService(AudioManager.class);
@@ -48,7 +60,7 @@ final class ArrivalVoice {
             || notifications.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) return false;
 
         AssetFileDescriptor recording = null;
-        try { recording = context.getAssets().openFd(people + ".mp3"); }
+        try { if (clipName != null) recording = context.getAssets().openFd(clipName); }
         catch (IOException ignored) { /* Device speech is available without a packaged clip. */ }
         if (recording == null && !ready) return false;
         var clip = recording;
@@ -65,20 +77,20 @@ final class ArrivalVoice {
                     player.setOnCompletionListener(done -> releasePlayer());
                     player.setOnErrorListener((failed, what, extra) -> {
                         releasePlayer();
-                        speak(people);
+                        speak(text);
                         return true;
                     });
                     player.prepareAsync();
                     return;
                 } catch (IOException | RuntimeException e) { releasePlayer(); }
             }
-            speak(people);
+            speak(text);
         });
         return true;
     }
 
-    private void speak(int people) {
-        if (ready && !closed) speech.speak(message(people), TextToSpeech.QUEUE_FLUSH, null, "vigia-arrival");
+    private void speak(String text) {
+        if (ready && !closed) speech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vigia-arrival");
     }
 
     private void releasePlayer() {

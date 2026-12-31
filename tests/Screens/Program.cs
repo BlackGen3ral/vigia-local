@@ -39,6 +39,22 @@ internal static class Program
         {
             window.ShowPage(1);
             Capture("12-celular", 1240, 960);
+            int garage = Array.IndexOf(args, "--garage");
+            if (garage >= 0)
+            {
+                foreach (string name in new[] { "GateAlert", "OutsideAlert" })
+                {
+                    var option = (CheckBox)window.FindName(name);
+                    option.IsChecked = true;
+                    option.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                }
+                window.ShowGatePicture(File.ReadAllBytes(args[garage + 1]));
+                Wait(.3);
+                ((ScrollViewer)window.FindName("TeamPage")).ScrollToVerticalOffset(690);
+                Capture("13-garagem", 1240, 960);
+                ((Button)window.FindName("GateClosedButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Capture("14-garagem-pronta", 1240, 960);
+            }
             return 0;
         }
         if (empty)

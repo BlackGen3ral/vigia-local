@@ -33,6 +33,8 @@ async function api(path, { token = code, method = "GET", data } = {}) {
   return result;
 }
 
+const alertNames = { gate: "Portão da garagem aberto", pool: "Pessoa na piscina", outside: "Pessoa na área externa" };
+
 function renderEvents(result) {
   byId("connection").textContent = result.online ? "Computador da loja online"
     : result.lastSeen ? "Computador da loja offline" : "Aguardando o computador da loja";
@@ -48,7 +50,7 @@ function renderEvents(result) {
     const time = document.createElement("time");
     const date = new Date(event.time);
     const people = event.people ?? 1;
-    name.textContent = event.kind === "test" ? "Teste de aviso"
+    name.textContent = event.kind === "test" ? "Teste de aviso" : alertNames[event.kind] ? alertNames[event.kind]
       : (people === 1 ? "Uma pessoa chegou" : `${people} pessoas chegaram`) + (event.notified === false ? " · sem novo aviso" : " · com aviso");
     time.dateTime = date.toISOString();
     time.textContent = date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -59,7 +61,7 @@ function renderEvents(result) {
 
 async function refresh() {
   if (!code) return;
-  try { renderEvents(await api("events")); byId("feedback").textContent = ""; }
+  try { renderEvents(await api("events?alerts=1")); byId("feedback").textContent = ""; }
   catch (error) { byId("feedback").textContent = error.message; }
 }
 
@@ -83,7 +85,7 @@ async function pair(value) {
   if (!tokenPattern.test(token)) {
     ({ token } = await api("login", { token: "", method: "POST", data: { password: value } }));
   }
-  const result = await api("events", { token });
+  const result = await api("events?alerts=1", { token });
   code = token;
   localStorage.setItem("vigia-pair", code);
   byId("pair-form").hidden = true;

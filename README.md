@@ -24,6 +24,12 @@ O PC abre uma conexão de saída para o serviço (`/api/live/host`) e o app se c
 
 `node --test tests/live.test.js` executa o serviço localmente. `tests/Live` envia uma gravação a esse serviço e `tests/android/LiveSocketTest.java` a recebe com o código do app. `scripts/check-android.sh` compila o app sem Gradle e gera um APK de teste, instalado ao lado do oficial.
 
+## Garagem e área externa
+
+Vem desligado. Em **Equipe e avisos**, o Vigia pode avisar quando o portão da garagem fica aberto e quando há uma pessoa nas câmeras externas. O portão é aprendido fechado: marque a área dele na imagem e confirme. O app compara a textura dessa área com a referência; algo parado na frente do portão pode ser confundido com portão aberto. A referência da visão noturna é aprendida sozinha se o portão estiver fechado quando a câmera mudar de modo com o app aberto. Esses avisos não entram na contagem de chegadas.
+
+`tests/Watch` simula essas situações com imagens que ficam fora do repositório.
+
 ## Publicação
 
 Uma tag estável no formato `v1.2.3` cria um instalador Windows, um APK Android assinado e seus manifestos SHA-256 no GitHub. O Android verifica e baixa atualizações dentro do próprio app ao abrir, sem abrir navegador ou GitHub. Verifica tamanho, SHA-256, identidade, versão e assinatura do APK antes de abrir o instalador do Android. Na primeira vez, autorize o Vigia a instalar atualizações. A confirmação da instalação continua sendo exigida pelo Android. Se houver erro ou cancelamento, use o botão de atualização para tentar novamente. O Windows procura novas versões ao abrir e a cada 30 minutos, baixa o instalador verificado e aplica quando a câmera está desconectada. Se ela estiver conectada, escolha **Instalar atualização** em Configurações para pausar o monitoramento e atualizar. A publicação usa `CLOUDFLARE_API_TOKEN` para o Worker e `CLOUDFLARE_PAGES_API_TOKEN` para o site no Pages. O painel antigo permanece acessível para os aparelhos já vinculados.

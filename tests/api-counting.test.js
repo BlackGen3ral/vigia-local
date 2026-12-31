@@ -63,6 +63,15 @@ test('entry counts, UUID deduplication and notification slots are independent', 
     history=await request('events');
     assert.equal(history.totalEntries,215);
     assert.equal(history.events.find(event=>event.id===groupId).people,3);
+    // Notices about the building reach phones that ask for them and never count as entries.
+    now+=1;const gate=await request('events','POST',{id:crypto.randomUUID(),kind:'gate'},writer);
+    assert.equal(gate.accepted,true);assert.equal(gate.notified,true);
+    now+=1;await request('events','POST',{id:crypto.randomUUID(),kind:'outside'},writer);
+    const older=await request('events'),current=await request('events?alerts=1');
+    assert.equal(current.totalEntries,215);
+    assert.ok(older.events.every(event=>['arrival','test'].includes(event.kind)));
+    assert.deepEqual(current.events.slice(0,2).map(event=>event.kind),['outside','gate']);
+    now+=1;assert.equal((await request('events','POST',{id:crypto.randomUUID(),kind:'arrival'},writer)).notified,false,'a building notice does not free the arrival slot');
     const invalid=await worker.fetch(new Request('https://example.test/api/events',{method:'POST',headers:{Authorization:'Bearer '+writer,'Content-Type':'application/json'},body:JSON.stringify({id:'bad',kind:'arrival'})}),env,ctx);
     assert.equal(invalid.status,400);
   } finally {Date.now=realNow;db.close();}

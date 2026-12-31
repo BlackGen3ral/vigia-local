@@ -497,10 +497,10 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
             JSONObject event = events.optJSONObject(index);
             if (event == null) continue;
             long time = event.optLong("time");
-            boolean test = "test".equals(event.optString("kind"));
+            boolean test = "test".equals(event.optString("kind")), entry = !test && ArrivalVoice.place(event.optString("kind")) == null;
             if (!DateUtils.isToday(time)) allToday = false;
-            else if (!test) people += Math.max(1, event.optInt("people", 1));
-            if (!test && last == null) last = event;
+            else if (entry) people += Math.max(1, event.optInt("people", 1));
+            if (entry && last == null) last = event;
             String day = DateUtils.isToday(time) ? "Hoje" : DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS) ? "Ontem"
                 : DateFormat.getDateInstance(DateFormat.LONG).format(new Date(time));
             if (!day.equals(group)) {
@@ -521,6 +521,8 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         long time = event.optLong("time"), expiresAt = time + VigiaApi.PHOTO_LIFETIME_MS;
         String id = event.optString("id");
         int people = Math.max(1, event.optInt("people", 1));
+        String[] place = ArrivalVoice.place(event.optString("kind"));
+        String name = place != null ? place[0] : test ? "Aviso de teste" : people == 1 ? "1 pessoa" : people + " pessoas";
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(56));
@@ -538,10 +540,10 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
             params.rightMargin = dp(14);
             row.addView(image, params);
             loadPhoto(id, image);
-            row.setContentDescription((people == 1 ? "1 pessoa" : people + " pessoas") + ", " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time)) + ". Ver foto.");
+            row.setContentDescription(name + ", " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time)) + ". Ver foto.");
             row.setOnClickListener(view -> showArrivalPhoto(id, expiresAt));
         }
-        TextView title = Ui.text(this, test ? "Aviso de teste" : people == 1 ? "1 pessoa" : people + " pessoas", 16, test ? Ui.MUTED : Ui.INK, true);
+        TextView title = Ui.text(this, name, 16, test ? Ui.MUTED : Ui.INK, true);
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(Ui.text(this, DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time)), 15, Ui.MUTED, false));
         return row;

@@ -80,12 +80,13 @@ public final class AlertService extends Service {
 
     private void showArrival(JSONObject event, String token) {
         boolean test = "test".equals(event.optString("kind"));
+        String[] place = ArrivalVoice.place(event.optString("kind"));
         String id = event.optString("id");
         int people = Math.max(1, event.optInt("people", 1));
         Notification.Builder notification = new Notification.Builder(this, ARRIVALS)
             .setSmallIcon(R.drawable.ic_alert)
-            .setContentTitle(test ? "Teste do Vigia Local" : "Entrada registrada")
-            .setContentText(test ? "Seu celular recebeu o aviso de teste." : ArrivalVoice.message(people))
+            .setContentTitle(place != null ? place[0] : test ? "Teste do Vigia Local" : "Entrada registrada")
+            .setContentText(place != null ? place[1] : test ? "Seu celular recebeu o aviso de teste." : ArrivalVoice.message(people))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open());
         if (!test && event.optBoolean("hasThumbnail")) {
             long expiresAt = event.optLong("time") + VigiaApi.PHOTO_LIFETIME_MS;
@@ -99,7 +100,7 @@ public final class AlertService extends Service {
             }
         }
         ArrivalVoice currentVoice = voice;
-        if (!test && currentVoice != null && currentVoice.announce(people, ARRIVALS)) {
+        if (!test && currentVoice != null && (place != null ? currentVoice.announce(place[1], null, ARRIVALS) : currentVoice.announce(people, ARRIVALS))) {
             notification.setGroup("vigia-spoken").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
         }
         getSystemService(NotificationManager.class).notify(id.hashCode(), notification.build());

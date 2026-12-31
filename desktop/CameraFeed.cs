@@ -208,7 +208,7 @@ internal static class CameraFeed
         return area.Clone();
     }
 
-    private static byte[]? EncodeWithin(Mat image, int longSide, int kilobytes)
+    internal static byte[]? EncodeWithin(Mat image, int longSide, int kilobytes)
     {
         double scale = Math.Min(1, longSide / (double)Math.Max(image.Width, image.Height));
         using var small = new Mat();

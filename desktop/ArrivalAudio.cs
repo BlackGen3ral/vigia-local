@@ -13,7 +13,10 @@ internal sealed class ArrivalAudio : IDisposable
     private SoundPlayer? chime;
     private bool speechChecked;
 
-    public void Play(int people)
+    public void Play(int people) => Announce(people == 1 ? "Uma pessoa chegou." : $"{people} pessoas chegaram.", $"{people}.mp3");
+    public void Say(string text) => Announce(text, null);
+
+    private void Announce(string text, string? recording)
     {
         try
         {
@@ -22,7 +25,7 @@ internal sealed class ArrivalAudio : IDisposable
             string personalVoice = Path.Combine(AppContext.BaseDirectory, "voice-casa");
             string voiceFolder = Directory.Exists(personalVoice)
                 ? personalVoice : Path.Combine(AppContext.BaseDirectory, "voice");
-            string clip = Path.Combine(voiceFolder, $"{people}.mp3");
+            string? clip = recording is null ? null : Path.Combine(voiceFolder, recording);
             if (File.Exists(clip))
             {
                 if (player is null)
@@ -51,7 +54,7 @@ internal sealed class ArrivalAudio : IDisposable
             }
             if (speech is not null)
             {
-                speech.SpeakAsync(people == 1 ? "Uma pessoa chegou." : $"{people} pessoas chegaram.");
+                speech.SpeakAsync(text);
                 return;
             }
         }

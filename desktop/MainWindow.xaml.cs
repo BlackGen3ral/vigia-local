@@ -101,6 +101,7 @@ public partial class MainWindow : Window
             StartWithWindows.IsChecked = run?.GetValue("VigiaLocal") is string;
         Camera.EntrancePicture += (channel, jpeg) => live?.Offer(channel, jpeg);
         UpdateLinkedState();
+        PrepareSafety();
         heartbeat.Tick += async (_, _) => await Ping();
         updateTimer.Tick += async (_, _) => await CheckUpdate(false);
         heartbeat.Start();
@@ -206,7 +207,10 @@ public partial class MainWindow : Window
     private void TestLocalNotice() =>
         ShowArrivalNotice("Aviso de teste", DateTimeOffset.Now, Camera.CurrentPreview, 2);
 
-    private void ShowArrivalNotice(string title, DateTimeOffset time, ImageSource? photo, int people)
+    private void ShowArrivalNotice(string title, DateTimeOffset time, ImageSource? photo, int people) =>
+        ShowNotice(title, time, photo, () => arrivalAudio.Play(people));
+
+    private void ShowNotice(string title, DateTimeOffset time, ImageSource? photo, Action sound)
     {
         if (Quiet) return;
         arrivalNotice?.Close();
@@ -218,7 +222,7 @@ public partial class MainWindow : Window
         notice.Closed += (_, _) => arrivalNotice = null;
         arrivalNotice = notice;
         notice.ShowNotice();
-        arrivalAudio.Play(people);
+        sound();
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -373,6 +377,7 @@ public partial class MainWindow : Window
         arrivalAudio.Dispose();
         Camera.Stop();
         live?.Dispose();
+        safety?.Dispose();
         heartbeat.Stop();
         updateTimer.Stop();
         tray.Visible = false;
