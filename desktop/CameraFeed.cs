@@ -185,7 +185,7 @@ internal static class CameraFeed
     // Corner marks leave the person visible inside the frame.
     private static void DrawPerson(Mat preview, PersonBox box)
     {
-        var color = new Scalar(92, 200, 255);
+        var color = new Scalar(255, 149, 91);
         int left = (int)(box.X * preview.Width), top = (int)(box.Y * preview.Height);
         int right = left + Math.Max(1, (int)(box.Width * preview.Width)), bottom = top + Math.Max(1, (int)(box.Height * preview.Height));
         int arm = Math.Clamp((right - left) / 3, 5, 18);

@@ -8,23 +8,23 @@
  <Window.Resources>
   <Style x:Key="NoticeButton" TargetType="Button">
    <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Background" Value="#263848"/>
-   <Setter Property="Foreground" Value="#EEF3F6"/>
-   <Setter Property="BorderBrush" Value="#3D5468"/>
+   <Setter Property="Background" Value="#272A31"/>
+   <Setter Property="Foreground" Value="#F4F5F7"/>
+   <Setter Property="BorderBrush" Value="#272A31"/>
    <Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="Surface" CornerRadius="7" Background="{TemplateBinding Background}"
+      <Border x:Name="Surface" CornerRadius="10" Background="{TemplateBinding Background}"
        BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="Surface" Property="Background" Value="#33485A"/>
+        <Setter TargetName="Surface" Property="Background" Value="#363A44"/>
        </Trigger>
        <Trigger Property="IsPressed" Value="True">
-        <Setter TargetName="Surface" Property="Background" Value="#1B2A37"/>
+        <Setter TargetName="Surface" Property="Background" Value="#1F2127"/>
        </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -32,20 +32,19 @@
    </Setter>
   </Style>
  </Window.Resources>
- <Border CornerRadius="10" Background="{StaticResource Surface}" BorderBrush="{StaticResource Accent}" BorderThickness="2" Padding="14">
+ <Border CornerRadius="18" Background="{StaticResource Surface}" BorderBrush="{StaticResource Hairline}" BorderThickness="1" Padding="12">
   <StackPanel>
-   <Border x:Name="PhotoPanel" Margin="0,0,0,14" Background="{StaticResource Well}">
-    <Image x:Name="NoticePhoto" MaxHeight="230" Stretch="Uniform"
-     AutomationProperties.Name="Imagem da câmera no momento do aviso"/>
+   <Border x:Name="PhotoPanel" RenderOptions.BitmapScalingMode="HighQuality" Height="212" CornerRadius="12" Margin="0,0,0,14" AutomationProperties.Name="Imagem da câmera no momento do aviso">
+    <Border.Background><ImageBrush x:Name="NoticePhoto" Stretch="UniformToFill"/></Border.Background>
    </Border>
-   <Grid>
+   <Grid Margin="4,0">
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock x:Name="NoticeTitle" FontFamily="{StaticResource Display}" FontSize="23" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
-    <TextBlock x:Name="NoticeTime" Grid.Column="1" FontFamily="{StaticResource Display}" FontSize="23" Foreground="{StaticResource Accent}" Margin="12,0,0,0"/>
+    <TextBlock x:Name="NoticeTitle" FontFamily="{StaticResource Display}" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="NoticeTime" Grid.Column="1" FontSize="15" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0"/>
    </Grid>
    <Grid Margin="0,14,0,0">
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Button Content="Ver câmera" Height="36" FontWeight="SemiBold" Background="{StaticResource Accent}" BorderBrush="{StaticResource Accent}" Foreground="#2A1D00"
+    <Button Content="Ver câmera" Height="36" FontWeight="SemiBold" Background="{StaticResource Accent}" BorderBrush="{StaticResource Accent}" Foreground="#FFFFFF"
      Click="Open_Click"/>
     <Button Grid.Column="2" Content="Fechar" Height="36" AutomationProperties.Name="Fechar aviso" Style="{StaticResource NoticeButton}" Click="Dismiss_Click"/>
    </Grid>

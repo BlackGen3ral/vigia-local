@@ -119,7 +119,7 @@ public partial class CameraView : UserControl
             if (selected)
             {
                 option.Background = (Brush)FindResource("SurfaceRaised");
-                option.Foreground = (Brush)FindResource("Accent");
+                option.Foreground = (Brush)FindResource("AccentSoft");
             }
             option.Click += (_, _) =>
             {
@@ -195,13 +195,13 @@ public partial class CameraView : UserControl
             };
             var label = new Border
             {
-                Background = FrozenBrush(27, 42, 55), CornerRadius = new CornerRadius(5),
+                Background = FrozenBrush(26, 28, 33), CornerRadius = new CornerRadius(8),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(6), Padding = new Thickness(7, 3, 7, 3),
                 Child = new TextBlock { Text = $"CAM {channel} · {HouseCameras[channel - 1]}", FontWeight = FontWeights.SemiBold }
             };
             label.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = PreviewTools });
-            var tile = new Grid { ClipToBounds = true, Background = FrozenBrush(14, 24, 33) };
+            var tile = new Grid { ClipToBounds = true, Background = Brushes.Transparent };
             tile.Children.Add(image);
             tile.Children.Add(status);
             tile.Children.Add(label);
@@ -386,7 +386,7 @@ public partial class CameraView : UserControl
 
     private void UpdateGridMargin() =>
         CameraTiles.Margin = focusedGridChannel.HasValue ? new Thickness(0)
-            : new Thickness(6, compactDisplay ? 6 : 49, 6, 6);
+            : new Thickness(6, compactDisplay ? 6 : 56, 6, 6);
 
     private void CameraView_SizeChanged(object sender, SizeChangedEventArgs e) => ArrangePage(e.NewSize.Width, e.NewSize.Height);
 
@@ -397,9 +397,7 @@ public partial class CameraView : UserControl
         stacked = width < 820 || height < 440;
         bool small = width < 560 || height < 440;
         double margin = small ? 12 : 24;
-        PreviewBox.MaxHeight = largePreview || !stacked ? double.PositiveInfinity
-            : Math.Max(150, Math.Min((width - 2 * margin) * 9 / 16, height - (small ? 80 : 160)));
-        PreviewHost.MinHeight = largePreview || !stacked ? 0 : 150;
+        RoundPreview();
         if (largePreview) return;
 
         NormalLayout.VerticalScrollBarVisibility = stacked ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
@@ -408,7 +406,7 @@ public partial class CameraView : UserControl
         Grid.SetColumn(ArrivalsPanel, stacked ? 0 : 1);
         Grid.SetRow(ArrivalsPanel, stacked ? 4 : 0);
         Grid.SetRowSpan(ArrivalsPanel, stacked ? 1 : 4);
-        ArrivalsPanel.Margin = stacked ? new Thickness(0, 24, 0, 0) : new Thickness(28, 0, 0, 0);
+        ArrivalsPanel.Margin = stacked ? new Thickness(0, 16, 0, 0) : new Thickness(20, 0, 0, 0);
         ArrivalsList.MaxHeight = stacked ? 420 : double.PositiveInfinity;
         PageContent.Margin = new Thickness(margin, small ? 10 : 20, margin, margin);
         PageHeader.Margin = new Thickness(0, 0, 0, small ? 8 : 16);
@@ -416,6 +414,31 @@ public partial class CameraView : UserControl
         ConfigureButton.Content = small ? "Câmera" : "Configurar câmera";
         EditLineButton.Content = small ? "Ajustar linha" : "Ajustar linha da porta";
         EmptyIcon.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
+        FitVideo(width - 2 * margin, height - (small ? 80 : 160));
+    }
+
+    private void VideoArea_SizeChanged(object sender, SizeChangedEventArgs e) => FitVideo(e.NewSize.Width, e.NewSize.Height);
+
+    // The frame takes the camera's own proportions, and the hours chart uses the height that is left.
+    private void FitVideo(double width, double height)
+    {
+        if (!stacked) (width, height) = (VideoArea.ActualWidth, VideoArea.ActualHeight);
+        if (width <= 0 || height <= 0) return;
+        const double chart = 156;
+        double natural = width * PreviewSurface.Height / PreviewSurface.Width;
+        bool showHours = stacked || height - chart >= 200;
+        InlinePreviewSlot.Height = Math.Max(150, Math.Min(natural, stacked || !showHours ? height : height - chart));
+        HoursCard.Visibility = showHours ? Visibility.Visible : Visibility.Collapsed;
+        HoursCard.Height = stacked ? 170 : double.NaN;
+    }
+
+    private void PreviewHost_SizeChanged(object sender, SizeChangedEventArgs e) => RoundPreview();
+
+    private void RoundPreview()
+    {
+        double radius = previewExpanded || gallery || compactDisplay ? 0 : 16;
+        PreviewHost.Clip = new RectangleGeometry(new Rect(PreviewHost.RenderSize), radius, radius);
+        ArrivalGlow.CornerRadius = new CornerRadius(radius);
     }
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
@@ -614,7 +637,7 @@ public partial class CameraView : UserControl
         ZoneLayer.Visibility = plain ? Visibility.Visible : Visibility.Collapsed;
         PreviewSurface.Cursor = plain && editingLine ? Cursors.Cross : Cursors.Arrow;
         EditLineButton.IsEnabled = live;
-        EditLineButton.Visibility = editingLine || line is null ? Visibility.Hidden : Visibility.Visible;
+        EditLineButton.Visibility = editingLine || line is null ? Visibility.Collapsed : Visibility.Visible;
         // Without a line there are no arrivals, so the video itself asks for it.
         LineBanner.Visibility = plain && !ViewingOther && (editingLine || line is null) ? Visibility.Visible : Visibility.Collapsed;
         LineHint.Text = !editingLine ? "Falta marcar a porta. Sem ela, o Vigia não avisa quando alguém chega."
@@ -642,6 +665,52 @@ public partial class CameraView : UserControl
         EventCount.Text = log.Total.ToString();
         EventStatus.Text = log.Items.Count == 0 ? "Ninguém entrou ainda" : $"Última às {log.Items[0].Clock}";
         ArrivalsEmpty.Visibility = log.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowHours();
+    }
+
+    private void ShowHours()
+    {
+        var counts = new int[24];
+        foreach (var item in log.Items) counts[item.Time.LocalDateTime.Hour] += item.People;
+        int peak = counts.Max(), best = Array.IndexOf(counts, peak);
+        int first = Math.Min(8, peak == 0 ? 8 : Array.FindIndex(counts, count => count > 0));
+        int last = Math.Max(18, Array.FindLastIndex(counts, count => count > 0));
+        HourBars.Children.Clear();
+        HourBars.Columns = last - first + 1;
+        for (int hour = first; hour <= last; hour++)
+        {
+            int count = counts[hour];
+            string people = count == 1 ? "1 pessoa" : $"{count} pessoas";
+            var column = new Grid { Background = Brushes.Transparent, ToolTip = $"Das {hour}h às {hour + 1}h: {people}" };
+            ToolTipService.SetInitialShowDelay(column, 0);
+            AutomationProperties.SetName(column, $"{hour} horas: {people}");
+            column.RowDefinitions.Add(new RowDefinition());
+            column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            // Star rows keep the bars in proportion at any height; the top 20 px hold the peak's label.
+            var plot = new Grid { Margin = new Thickness(0, 20, 0, 0) };
+            plot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(peak - count, GridUnitType.Star) });
+            plot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(count, GridUnitType.Star) });
+            if (count > 0)
+            {
+                var bar = new Border { Background = (Brush)FindResource("AccentSoft"), CornerRadius = new CornerRadius(4, 4, 0, 0), MaxWidth = 24, Margin = new Thickness(3, 0, 3, 0) };
+                bar.HorizontalAlignment = HorizontalAlignment.Stretch;
+                Grid.SetRow(bar, 1);
+                plot.Children.Add(bar);
+                if (hour == best)
+                {
+                    var value = new TextBlock { Text = count.ToString(), FontSize = 12, FontWeight = FontWeights.SemiBold,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -18, 0, 0) };
+                    Grid.SetRow(value, 1);
+                    plot.Children.Add(value);
+                }
+            }
+            var axis = new Border { BorderBrush = (Brush)FindResource("Hairline"), BorderThickness = new Thickness(0, 1, 0, 0),
+                Child = new TextBlock { Text = $"{hour}h", FontSize = 12, Foreground = (Brush)FindResource("Muted"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) } };
+            Grid.SetRow(axis, 1);
+            column.Children.Add(plot);
+            column.Children.Add(axis);
+            HourBars.Children.Add(column);
+        }
     }
 
     private void ShowLatest(bool updateConnection = true)
@@ -677,6 +746,7 @@ public partial class CameraView : UserControl
             {
                 PreviewSurface.Width = image.PixelWidth;
                 PreviewSurface.Height = image.PixelHeight;
+                ArrangePage(ActualWidth, ActualHeight);
                 if (dragStart is null) ShowSelectedZone();
             }
             Preview.Source = image;
@@ -692,7 +762,7 @@ public partial class CameraView : UserControl
                 PeopleLabel.Text = frame.Calibrating || line is null ? ""
                     : frame.People switch { 0 => "Ninguém na porta", 1 => "1 pessoa na porta", _ => $"{frame.People} pessoas na porta" };
                 CameraStatus.Text = frame.Calibrating ? "Preparando a detecção. Leva poucos segundos."
-                    : line is null ? "Marque a porta para começar a receber avisos." : "Avisos ligados para quem cruzar a linha no sentido da seta.";
+                    : line is null ? "Marque a porta para começar a receber avisos." : "Avisos ligados para quem entrar pela porta.";
             }
         }
     }

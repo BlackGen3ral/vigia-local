@@ -6,33 +6,31 @@
  FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True" SizeChanged="Window_SizeChanged" PreviewKeyDown="Window_PreviewKeyDown">
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="NavigationColumn" Width="204"/><ColumnDefinition/></Grid.ColumnDefinitions>
-  <Border x:Name="Sidebar" Background="{StaticResource Surface}" Padding="12,22,12,18">
+  <Border x:Name="Sidebar" Background="{StaticResource Base}" Padding="12,22,4,18">
    <DockPanel LastChildFill="False">
     <StackPanel DockPanel.Dock="Top">
      <StackPanel x:Name="SidebarBrand" Orientation="Horizontal" Margin="8,0,0,28">
-      <!-- An open door with light coming through. -->
-      <Grid Width="28" Height="32">
-       <Path Fill="{StaticResource Accent}" Data="M2,2 H26 V30 H2 Z"/>
-       <Path Fill="{StaticResource Base}" Data="M2,2 L17,6 V32 L2,30 Z"/>
-       <Ellipse Width="3.4" Height="3.4" Fill="{StaticResource Accent}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="11.5,17,0,0"/>
-      </Grid>
-      <TextBlock x:Name="SidebarBrandText" Text="Vigia Local" FontFamily="{StaticResource Display}" FontSize="19" VerticalAlignment="Center" Margin="12,0,0,0"/>
+      <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource Accent}">
+       <Path Width="16" Height="16" Stretch="Uniform" Stroke="White" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+             Data="M1,7 V1 H7 M15,1 H21 V7 M21,15 V21 H15 M7,21 H1 V15 M15,11 A4,4 0 1 1 7,11 A4,4 0 1 1 15,11"/>
+      </Border>
+      <TextBlock x:Name="SidebarBrandText" Text="Vigia Local" FontFamily="{StaticResource Display}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
      </StackPanel>
      <Button x:Name="MonitorNav" Style="{StaticResource NavButton}" Click="Monitor_Click"
          ToolTip="Monitoramento" AutomationProperties.Name="Monitoramento">
-      <StackPanel Orientation="Horizontal"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M1,4 H12 V13 H1 Z M12,7 L17,4 V13 L12,10"/><TextBlock x:Name="MonitorNavLabel" Text="Monitoramento" Margin="10,0,0,0"/></StackPanel>
+      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE714;" Style="{StaticResource Icon}"/><TextBlock x:Name="MonitorNavLabel" Text="Monitoramento" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
      </Button>
      <Button x:Name="CamerasNav" Style="{StaticResource NavButton}" Click="Cameras_Click" Margin="0,4,0,0"
          ToolTip="Câmeras" AutomationProperties.Name="Câmeras">
-      <StackPanel Orientation="Horizontal"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M0,0 H7 V7 H0 Z M10,0 H17 V7 H10 Z M0,10 H7 V17 H0 Z M10,10 H17 V17 H10 Z"/><TextBlock x:Name="CamerasNavLabel" Text="Câmeras" Margin="10,0,0,0"/></StackPanel>
+      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xF0E2;" Style="{StaticResource Icon}"/><TextBlock x:Name="CamerasNavLabel" Text="Câmeras" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
      </Button>
      <Button x:Name="TeamNav" Style="{StaticResource NavButton}" Click="Team_Click" Margin="0,4,0,0"
          ToolTip="Equipe e avisos" AutomationProperties.Name="Equipe e avisos">
-      <StackPanel Orientation="Horizontal"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M10,6 A4,4 0 1 1 2,6 A4,4 0 1 1 10,6 M0,17 C0,11 12,11 12,17 M13,3 C18,4 18,9 14,10 M14,13 C17,13 19,15 19,17"/><TextBlock x:Name="TeamNavLabel" Text="Equipe e avisos" Margin="10,0,0,0"/></StackPanel>
+      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" Style="{StaticResource Icon}"/><TextBlock x:Name="TeamNavLabel" Text="Equipe e avisos" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
      </Button>
      <Button x:Name="SettingsNav" Style="{StaticResource NavButton}" Click="Settings_Click" Margin="0,4,0,0"
          ToolTip="Configurações" AutomationProperties.Name="Configurações">
-      <StackPanel Orientation="Horizontal"><Path Width="16" Height="16" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Data="M0,3 H17 M0,9 H17 M0,15 H17 M5,0 V6 M12,6 V12 M7,12 V18"/><TextBlock x:Name="SettingsNavLabel" Text="Configurações" Margin="10,0,0,0"/></StackPanel>
+      <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource Icon}"/><TextBlock x:Name="SettingsNavLabel" Text="Configurações" VerticalAlignment="Center" Margin="12,0,0,0"/></StackPanel>
      </Button>
     </StackPanel>
     <TextBlock x:Name="SidebarPrivacy" DockPanel.Dock="Bottom" Text="O vídeo fica neste computador." FontSize="12"
@@ -42,7 +40,7 @@
   <Grid x:Name="Workspace" Grid.Column="1">
    <local:CameraView x:Name="Camera"/>
    <ScrollViewer x:Name="TeamPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="TeamContent" Margin="32,24" MaxWidth="720" HorizontalAlignment="Left">
+    <StackPanel x:Name="TeamContent" Margin="32,24" Width="680" HorizontalAlignment="Left">
      <TextBlock Text="Equipe e avisos" Style="{StaticResource PageTitleText}" Margin="0,0,0,6"/>
      <TextBlock Text="Compartilhe o acesso com quem deve acompanhar a entrada." Style="{StaticResource Help}" Margin="0,0,0,24"/>
      <Border Style="{StaticResource Section}">
@@ -57,7 +55,7 @@
         <Button x:Name="CopyButton" Content="Copiar código de convite" Click="Copy_Click" Visibility="Collapsed" Margin="0,0,8,6"/>
         <Button x:Name="TestButton" Content="Enviar aviso de teste" Click="Test_Click" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,0,6"/>
        </WrapPanel>
-       <TextBlock x:Name="InviteCodeLabel" Visibility="Collapsed" FontFamily="{StaticResource Display}" FontSize="28" Foreground="{StaticResource Accent}" Margin="0,9,0,0"/>
+       <TextBlock x:Name="InviteCodeLabel" Visibility="Collapsed" FontFamily="{StaticResource Display}" FontSize="28" Foreground="{StaticResource AccentSoft}" Margin="0,9,0,0"/>
        <TextBlock x:Name="CloudStatus" Text="Loja ainda não vinculada" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
        <CheckBox x:Name="IncludeThumbnail" Content="Incluir imagem da câmera nos avisos" Click="Thumbnail_Click" Margin="0,15,0,6"/>
        <TextBlock Text="Envia uma miniatura de até 24 KB por chegada. O link da imagem expira em 10 minutos." Style="{StaticResource Help}"/>
@@ -72,7 +70,7 @@
     </StackPanel>
    </ScrollViewer>
    <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-    <StackPanel x:Name="SettingsContent" Margin="32,24" MaxWidth="720" HorizontalAlignment="Left">
+    <StackPanel x:Name="SettingsContent" Margin="32,24" Width="680" HorizontalAlignment="Left">
      <TextBlock Text="Configurações" Style="{StaticResource PageTitleText}" Margin="0,0,0,24"/>
      <Border Style="{StaticResource Section}">
       <StackPanel>
@@ -109,7 +107,13 @@
        <TextBlock Text="Atualizações" Style="{StaticResource SectionTitle}"/>
        <TextBlock x:Name="VersionLabel" Foreground="{StaticResource Muted}" Margin="0,7,0,10"/>
        <Button x:Name="UpdateButton" Content="Verificar atualizações" Click="Update_Click" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"/>
-       <TextBlock x:Name="UpdateStatus" Style="{StaticResource Help}" Margin="0,8,0,0"/>
+       <TextBlock x:Name="UpdateStatus" Margin="0,8,0,0">
+        <TextBlock.Style>
+         <Style TargetType="TextBlock" BasedOn="{StaticResource Help}">
+          <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+         </Style>
+        </TextBlock.Style>
+       </TextBlock>
       </StackPanel>
      </Border>
      <Button Content="Encerrar Vigia Local" Click="Quit_Click" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,16,0,0"/>

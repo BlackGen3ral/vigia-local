@@ -18,7 +18,7 @@ public partial class ArrivalNotice : Window
         InitializeComponent();
         NoticeTitle.Text = title;
         NoticeTime.Text = time.ToString("HH:mm");
-        NoticePhoto.Source = photo;
+        NoticePhoto.ImageSource = photo;
         PhotoPanel.Visibility = photo is null ? Visibility.Collapsed : Visibility.Visible;
         dismissTimer.Tick += (_, _) => Close();
         SizeChanged += (_, _) => WindowPresentation.PinNotice(this, workArea);
@@ -63,7 +63,7 @@ public partial class ArrivalNotice : Window
     protected override void OnClosed(EventArgs e)
     {
         dismissTimer.Stop();
-        NoticePhoto.Source = null;
+        NoticePhoto.ImageSource = null;
         base.OnClosed(e);
     }
 

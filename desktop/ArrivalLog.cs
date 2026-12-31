@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace Vigia;
 
-internal sealed record ArrivalItem(string Id, DateTimeOffset Time, int People, ImageSource? Photo)
+internal sealed record ArrivalItem(string Id, DateTimeOffset Time, int People, ImageSource? Photo, bool Latest = false)
 {
     public string Title => People == 1 ? "1 pessoa" : $"{People} pessoas";
     public string Clock => Time.ToString("HH:mm");
@@ -52,7 +52,8 @@ internal sealed class ArrivalLog
             if (Items[i].Id == arrival.Id) index = i;
         if (index < 0)
         {
-            Items.Insert(0, new ArrivalItem(arrival.Id, arrival.Time, arrival.People, ArrivalNotice.DecodePhoto(arrival.Photo)));
+            if (Items.Count > 0 && Items[0].Latest) Items[0] = Items[0] with { Latest = false };
+            Items.Insert(0, new ArrivalItem(arrival.Id, arrival.Time, arrival.People, ArrivalNotice.DecodePhoto(arrival.Photo), Latest: true));
             if (Items.Count > PhotosKept && Items[PhotosKept].Photo is not null)
                 Items[PhotosKept] = Items[PhotosKept] with { Photo = null };
         }

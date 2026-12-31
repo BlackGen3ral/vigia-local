@@ -11,17 +11,17 @@
   </Style>
   <Style x:Key="CameraTileButton" TargetType="Button">
    <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Foreground" Value="#EEF3F6"/>
+   <Setter Property="Foreground" Value="#F4F5F7"/>
    <Setter Property="Margin" Value="2"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="TileBorder" Background="#0E1821" BorderBrush="{StaticResource Hairline}"
-          BorderThickness="1" CornerRadius="5">
+      <Border x:Name="TileBorder" Background="#08090B" BorderBrush="{StaticResource Hairline}"
+          BorderThickness="1" CornerRadius="12">
        <ContentPresenter/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TileBorder" Property="BorderBrush" Value="#FFC65C"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TileBorder" Property="BorderBrush" Value="#5B95FF"/></Trigger>
        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TileBorder" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -38,14 +38,10 @@
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel VerticalAlignment="Center">
      <TextBlock x:Name="PageTitle" Text="Entrada da loja" Style="{StaticResource PageTitleText}"/>
-     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-      <Ellipse x:Name="SignalDot" Width="9" Height="9" Fill="{StaticResource Muted}" Margin="0,1,8,0"/>
-      <TextBlock x:Name="SignalLabel" Text="Sem sinal" FontWeight="SemiBold" Margin="0,0,10,0"/>
-      <TextBlock x:Name="PeopleLabel" Foreground="{StaticResource Muted}"/>
-     </StackPanel>
+     <TextBlock x:Name="CameraStatus" Text="Aguardando conexão com a câmera." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
     <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
-     <Button x:Name="StopButton" Content="Desconectar" Click="Stop_Click" IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,0" Style="{StaticResource SecondaryButton}"/>
+     <Button x:Name="EditLineButton" Content="Ajustar linha da porta" Click="EditLine_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
      <Button x:Name="ConfigureButton" Content="Configurar câmera" Click="Configure_Click" Style="{StaticResource SecondaryButton}" AutomationProperties.Name="Configurar câmera"/>
     </WrapPanel>
    </Grid>
@@ -61,26 +57,29 @@
      </WrapPanel>
      <WrapPanel Margin="0,4,0,0">
       <Button x:Name="ConnectButton" Content="Conectar câmera" Click="Connect_Click" Margin="0,0,8,4"/>
+      <Button x:Name="StopButton" Content="Desconectar" Click="Stop_Click" IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,4" Style="{StaticResource SecondaryButton}"/>
       <Button Content="Fechar" Click="Configure_Click" Style="{StaticResource SecondaryButton}" Margin="0,0,0,4"/>
      </WrapPanel>
     </StackPanel>
    </Border>
-   <Border x:Name="InlinePreviewSlot" Grid.Row="2" CornerRadius="4" Background="{StaticResource Well}">
-     <Grid x:Name="PreviewHost" Background="{StaticResource Well}" MinHeight="0" ClipToBounds="True">
+   <Grid x:Name="VideoArea" Grid.Row="2" SizeChanged="VideoArea_SizeChanged">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <Border x:Name="InlinePreviewSlot">
+     <Grid x:Name="PreviewHost" Background="{StaticResource Well}" ClipToBounds="True" SizeChanged="PreviewHost_SizeChanged">
       <Viewbox x:Name="PreviewBox" Stretch="Uniform">
        <Grid x:Name="PreviewSurface" Width="640" Height="360" Background="Transparent" Cursor="Arrow"
          MouseLeftButtonDown="Zone_Down" MouseMove="Zone_Move" MouseLeftButtonUp="Zone_Up" LostMouseCapture="Zone_LostCapture">
         <Image x:Name="Preview" Stretch="Fill" IsHitTestVisible="False"/>
         <Canvas x:Name="ZoneLayer" IsHitTestVisible="False" Visibility="Collapsed">
-         <Polygon x:Name="EntryStrip" Fill="#38A8ECC8" Stroke="#82A8ECC8" StrokeThickness="1" Visibility="Collapsed"/>
-         <Line x:Name="ZoneOutline" Stroke="#FFC65C" StrokeThickness="3" Visibility="Collapsed"/>
-         <Polyline x:Name="DirectionArrow" Stroke="#FFC65C" StrokeThickness="3" Visibility="Collapsed"/>
+         <Polygon x:Name="EntryStrip" Fill="#335B95FF" Stroke="#805B95FF" StrokeThickness="1" Visibility="Collapsed"/>
+         <Line x:Name="ZoneOutline" Stroke="#5B95FF" StrokeThickness="3" Visibility="Collapsed"/>
+         <Polyline x:Name="DirectionArrow" Stroke="#5B95FF" StrokeThickness="3" Visibility="Collapsed"/>
         </Canvas>
        </Grid>
       </Viewbox>
       <StackPanel x:Name="PreviewEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
-       <Border x:Name="EmptyIcon" Width="62" Height="62" Background="#1B2A37" CornerRadius="18" HorizontalAlignment="Center">
-        <Path Width="29" Height="24" Stretch="Uniform" Stroke="#FFC65C" StrokeThickness="1.6" Data="M1,4 H13 V14 H1 Z M13,8 L19,5 V14 L13,11"/>
+       <Border x:Name="EmptyIcon" Width="62" Height="62" Background="#272A31" CornerRadius="18" HorizontalAlignment="Center">
+        <Path Width="29" Height="24" Stretch="Uniform" Stroke="#5B95FF" StrokeThickness="1.6" Data="M1,4 H13 V14 H1 Z M13,8 L19,5 V14 L13,11"/>
        </Border>
        <TextBlock x:Name="EmptyTitle" Text="Câmera desconectada" FontFamily="{StaticResource Display}" FontSize="22" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,5"/>
        <TextBlock x:Name="EmptyDescription" Text="Conecte o gravador para ver a entrada da loja." Foreground="{StaticResource Muted}" TextAlignment="Center" TextWrapping="Wrap"/>
@@ -96,14 +95,21 @@
            MaxHeight="{Binding MaxHeight, ElementName=PreviewBox}"/>
       </Grid>
       <Grid x:Name="PreviewTools">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,4,0,0">
+      <Border x:Name="SignalPill" Background="#D91A1C21" CornerRadius="10" Padding="12,0" Height="36" Margin="8,8,0,0" VerticalAlignment="Top">
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Ellipse x:Name="SignalDot" Width="8" Height="8" Fill="{StaticResource Muted}" Margin="0,1,8,0"/>
+        <TextBlock x:Name="SignalLabel" Text="Sem sinal" FontSize="13" FontWeight="SemiBold"/>
+        <TextBlock x:Name="PeopleLabel" FontSize="13" Foreground="#C9CDD6" Margin="10,0,0,0"/>
+       </StackPanel>
+      </Border>
       <Button x:Name="ChannelPicker" Content="Câmeras ▾" Click="PickChannel_Click" Visibility="Collapsed"
-          Style="{StaticResource SecondaryButton}" Background="#E6263848" Margin="8,8,0,0"
+          Style="{StaticResource SecondaryButton}" Background="#D91A1C21" Margin="8,8,0,0"
           MinHeight="36" Padding="10,4" HorizontalAlignment="Left" VerticalAlignment="Top"
           AutomationProperties.Name="Escolher câmera"/>
       <Button x:Name="GalleryTestButton" Content="Testar avisos" Click="TestNotice_Click" Visibility="Collapsed"
           ToolTip="Enviar aviso de teste no PC e no celular" AutomationProperties.Name="Testar avisos no PC e no celular"
-          Style="{StaticResource SecondaryButton}" Background="#E6263848" Margin="6,8,0,0" MinHeight="36" Padding="8,4"/>
+          Style="{StaticResource SecondaryButton}" Background="#D91A1C21" Margin="6,8,0,0" MinHeight="36" Padding="8,4"/>
       </StackPanel>
       <Popup x:Name="CameraMenu" PlacementTarget="{Binding ElementName=ChannelPicker}" Placement="Bottom"
           VerticalOffset="5" StaysOpen="False" AllowsTransparency="True">
@@ -114,17 +120,17 @@
        </Border>
       </Popup>
       <Button x:Name="ExpandButton" Click="Expand_Click" Style="{StaticResource SecondaryButton}"
-          Width="36" Height="36" MinHeight="0" Padding="0" Margin="0,8,8,0"
+          Width="36" Height="36" MinHeight="0" Padding="0" Margin="0,12,12,0"
           HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Expandir câmera na janela (F11)"
-          AutomationProperties.Name="Expandir câmera" Background="#E6263848">
-       <Path x:Name="ExpandIcon" Stroke="#EEF3F6" StrokeThickness="1.5" Width="17" Height="17"
+          AutomationProperties.Name="Expandir câmera" Background="#D91A1C21">
+       <Path x:Name="ExpandIcon" Stroke="#F4F5F7" StrokeThickness="1.5" Width="17" Height="17"
            Stretch="Uniform" Data="M0,6 V0 H6 M10,0 H16 V6 M16,10 V16 H10 M6,16 H0 V10"/>
       </Button>
       </Grid>
       <!-- Lit while someone is arriving. -->
-      <Border x:Name="ArrivalGlow" BorderBrush="{StaticResource Accent}" BorderThickness="5" Opacity="0" IsHitTestVisible="False"/>
+      <Border x:Name="ArrivalGlow" BorderBrush="{StaticResource Accent}" BorderThickness="4" CornerRadius="16" Opacity="0" IsHitTestVisible="False"/>
       <Border x:Name="LineBanner" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="12"
-          Background="#F2263848" CornerRadius="8" Padding="16,10,10,10">
+          Background="#F21A1C21" CornerRadius="14" Padding="18,10,10,10">
        <WrapPanel>
         <TextBlock x:Name="LineHint" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="400" Margin="0,2,16,2"/>
         <Button x:Name="ReverseButton" Content="Inverter direção" Click="Reverse_Click" Style="{StaticResource SecondaryButton}" Margin="0,2,8,2"/>
@@ -133,21 +139,25 @@
       </Border>
      </Grid>
    </Border>
-   <Grid x:Name="LineBar" Grid.Row="3" Margin="0,12,0,0">
-    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock x:Name="CameraStatus" Text="Aguardando conexão com a câmera." Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-    <Button x:Name="EditLineButton" Grid.Column="1" Content="Ajustar linha da porta" Click="EditLine_Click" Style="{StaticResource SecondaryButton}" Margin="12,0,0,0"/>
+    <Border x:Name="HoursCard" Grid.Row="1" Style="{StaticResource Card}" Margin="0,16,0,0" Padding="20,16" MaxHeight="250" VerticalAlignment="Stretch">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <TextBlock Text="Movimento por hora" Style="{StaticResource SectionTitle}" FontSize="15"/>
+      <UniformGrid x:Name="HourBars" Grid.Row="1" Rows="1" Margin="0,8,0,0"/>
+     </Grid>
+    </Border>
    </Grid>
-   <Grid x:Name="ArrivalsPanel" Grid.Column="1" Grid.RowSpan="4" Margin="28,0,0,0">
+   <Border x:Name="ArrivalsPanel" Grid.Column="1" Grid.RowSpan="4" Style="{StaticResource Card}">
+   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <Grid Margin="0,0,0,14">
-     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-     <StackPanel VerticalAlignment="Center">
-      <TextBlock Text="Chegadas hoje" Style="{StaticResource SectionTitle}"/>
-      <TextBlock x:Name="EventStatus" Foreground="{StaticResource Muted}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
-     </StackPanel>
-     <TextBlock x:Name="EventCount" Grid.Column="1" Text="0" FontFamily="{StaticResource Display}" FontSize="46" Foreground="{StaticResource Accent}" VerticalAlignment="Center" AutomationProperties.Name="Total de chegadas hoje"/>
-    </Grid>
+    <StackPanel Margin="0,0,0,16">
+     <TextBlock Text="Chegadas hoje" Style="{StaticResource SectionTitle}"/>
+     <Grid Margin="0,6,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="EventCount" Text="0" FontFamily="{StaticResource Display}" FontSize="44" FontWeight="SemiBold" AutomationProperties.Name="Total de chegadas hoje"/>
+      <TextBlock x:Name="EventStatus" Grid.Column="1" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="12,0,0,10" AutomationProperties.LiveSetting="Polite"/>
+     </Grid>
+    </StackPanel>
     <TextBlock x:Name="ArrivalsEmpty" Grid.Row="1" Style="{StaticResource Help}" VerticalAlignment="Top"
         Text="Quando alguém entrar, a foto e o horário aparecem aqui."/>
     <ListBox x:Name="ArrivalsList" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0" Focusable="False"
@@ -157,6 +167,7 @@
       <Style TargetType="ListBoxItem">
        <Setter Property="Focusable" Value="False"/>
        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
        <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
        <Setter Property="Template">
         <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
@@ -165,21 +176,35 @@
      </ListBox.ItemContainerStyle>
      <ListBox.ItemTemplate>
       <DataTemplate>
-       <Border BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0" Padding="0,10,8,10">
+       <StackPanel Margin="0,0,0,14">
+        <!-- The latest arrival gets the full width. -->
+        <Border x:Name="Large" RenderOptions.BitmapScalingMode="HighQuality" Height="156" CornerRadius="12" Margin="0,0,0,10" Visibility="Collapsed">
+         <Border.Background><ImageBrush ImageSource="{Binding Photo}" Stretch="UniformToFill"/></Border.Background>
+        </Border>
         <Grid>
          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-         <Image x:Name="Photo" Source="{Binding Photo}" Width="112" Height="63" Stretch="UniformToFill" Margin="0,0,14,0"/>
-         <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-         <TextBlock Grid.Column="2" Text="{Binding Clock}" FontFamily="{StaticResource Display}" FontSize="17" VerticalAlignment="Center"/>
+         <Border x:Name="Small" RenderOptions.BitmapScalingMode="HighQuality" Width="76" Height="46" CornerRadius="9" Margin="0,0,12,0">
+          <Border.Background><ImageBrush ImageSource="{Binding Photo}" Stretch="UniformToFill"/></Border.Background>
+         </Border>
+         <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+         <TextBlock Grid.Column="2" Text="{Binding Clock}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
         </Grid>
-       </Border>
+       </StackPanel>
        <DataTemplate.Triggers>
-        <DataTrigger Binding="{Binding Photo}" Value="{x:Null}"><Setter TargetName="Photo" Property="Visibility" Value="Collapsed"/></DataTrigger>
+        <DataTrigger Binding="{Binding Latest}" Value="True">
+         <Setter TargetName="Large" Property="Visibility" Value="Visible"/>
+         <Setter TargetName="Small" Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Photo}" Value="{x:Null}">
+         <Setter TargetName="Large" Property="Visibility" Value="Collapsed"/>
+         <Setter TargetName="Small" Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
        </DataTemplate.Triggers>
       </DataTemplate>
      </ListBox.ItemTemplate>
     </ListBox>
    </Grid>
+   </Border>
   </Grid>
  </ScrollViewer>
  <Border x:Name="ExpandedPreviewSlot" Visibility="Collapsed"/>

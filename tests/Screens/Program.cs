@@ -6,7 +6,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Vigia;
 
-// Usage: Screens <video.mp4> <output folder>. Never reads the store's settings, sounds or sends notices.
+// Usage: Screens <video.mp4> <output folder> [--empty]. With --empty, only the screen before the first arrival. Never reads the store's settings, sounds or sends notices.
 internal static class Program
 {
     [STAThread]
@@ -16,7 +16,11 @@ internal static class Program
         string data = Path.Combine(output, "data");
         Environment.SetEnvironmentVariable("VIGIA_DATA_DIR", data);
         Directory.CreateDirectory(data);
-        File.Delete(Path.Combine(data, "chegadas-hoje.json"));
+        // Sample arrivals so the list and the chart are not empty.
+        bool empty = args.Contains("--empty");
+        int[] hours = empty ? [] : [17, 16, 15, 15, 14, 14, 14, 11, 11, 10, 10, 10, 9, 8];
+        File.WriteAllText(Path.Combine(data, "chegadas-hoje.json"), System.Text.Json.JsonSerializer.Serialize(hours.Select((hour, i) =>
+            new { Id = "exemplo" + i, Time = new DateTimeOffset(DateTime.Today.AddHours(hour).AddMinutes(i * 17 % 60)), People = i % 5 == 0 ? 2 : 1 })));
         CameraFeed.Recording = Path.GetFullPath(args[0]);
         MainWindow.Quiet = true;
         var line = new EntryLine(.33, .4106666666666667, .648, .37333333333333335);
@@ -30,13 +34,21 @@ internal static class Program
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var used = process.TotalProcessorTime;
         var camera = (CameraView)window.FindName("Camera");
-        Until(() => ((TextBlock)camera.FindName("EventCount")).Text != "0", 45);
+        if (empty)
+        {
+            Until(() => ((TextBlock)camera.FindName("SignalLabel")).Text == "Ao vivo", 10);
+            Capture("00-sem-chegadas", 1240, 790);
+            return 0;
+        }
+        string before = ((TextBlock)camera.FindName("EventCount")).Text;
+        Until(() => ((TextBlock)camera.FindName("EventCount")).Text != before, 30);
         process.Refresh();
         Console.WriteLine($"Processador: {(process.TotalProcessorTime - used) / clock.Elapsed:F2} núcleos em média");
         Console.WriteLine("Chegadas exibidas: " + ((TextBlock)camera.FindName("EventCount")).Text);
         Wait(.5); Capture("01-chegada", 1240, 790);
         Capture("02-tela-cheia", 1920, 1010);
         Click("EditLineButton"); Capture("03-ajustar-linha", 1240, 790); Click("LineBannerButton");
+        Click("ConfigureButton"); Capture("11-conexao", 1240, 790); Click("ConfigureButton");
         Capture("04-estreita", 520, 760);
         Capture("05-mini", 400, 300);
         window.ShowPage(1); Capture("06-equipe", 1240, 790);
@@ -50,7 +62,7 @@ internal static class Program
             ((ListBox)camera.FindName("ArrivalsList")).Items.Cast<ArrivalItem>().First().Photo, () => { }) { Left = -12000 };
         var content = (FrameworkElement)notice.Content;
         notice.Content = null;
-        content.Measure(new Size(400, 600)); content.Arrange(new Rect(content.DesiredSize)); content.UpdateLayout();
+        content.Width = 400; content.Measure(new Size(400, 600)); content.Arrange(new Rect(content.DesiredSize)); content.UpdateLayout();
         Save(content, "10-aviso", content.DesiredSize.Width, content.DesiredSize.Height);
         return 0;
 

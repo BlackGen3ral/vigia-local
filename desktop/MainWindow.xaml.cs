@@ -242,7 +242,7 @@ public partial class MainWindow : Window
         {
             bool selected = index == page;
             navigation[index].Background = selected ? (Brush)FindResource("SurfaceRaised") : Brushes.Transparent;
-            navigation[index].Foreground = (Brush)FindResource(selected ? "Accent" : "Ink");
+            navigation[index].Foreground = (Brush)FindResource(selected ? "Ink" : "Muted");
         }
     }
 
@@ -261,17 +261,19 @@ public partial class MainWindow : Window
         compactNavigation = compact;
 
         NavigationColumn.Width = new GridLength(compact ? 56 : 204);
-        Sidebar.Padding = compact ? new Thickness(7, 10, 7, 8) : new Thickness(12, 22, 12, 18);
+        Sidebar.Padding = compact ? new Thickness(7, 10, 7, 8) : new Thickness(12, 22, 4, 18);
         SidebarBrand.Margin = compact ? new Thickness(7, 0, 0, 12) : new Thickness(8, 0, 0, 28);
         Visibility labels = compact ? Visibility.Collapsed : Visibility.Visible;
         SidebarBrandText.Visibility = SidebarPrivacy.Visibility = labels;
         MonitorNavLabel.Visibility = CamerasNavLabel.Visibility = TeamNavLabel.Visibility = SettingsNavLabel.Visibility = labels;
+        TeamContent.HorizontalAlignment = SettingsContent.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         foreach (Button button in new[] { MonitorNav, CamerasNav, TeamNav, SettingsNav })
         {
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             button.Padding = compact ? new Thickness(0) : new Thickness(14, 8, 14, 8);
             button.MinHeight = compact ? 36 : 42;
         }
+        TeamContent.Width = SettingsContent.Width = compact ? double.NaN : 680;
         TeamContent.Margin = SettingsContent.Margin = compact ? new Thickness(16) : new Thickness(32, 24, 32, 24);
     }
 
