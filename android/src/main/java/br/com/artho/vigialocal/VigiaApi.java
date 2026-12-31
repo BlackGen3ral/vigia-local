@@ -6,24 +6,15 @@ import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 
 final class VigiaApi {
     static final String ORIGIN = "https://vigia-local.pages.dev";
+    static final String LIVE_ORIGIN = "wss://vigia-local.arthurgabrielfera.workers.dev"; // the service itself, without the site in between
     static final long PHOTO_LIFETIME_MS = 10 * 60 * 1000L;
 
-
-    static String pair(String input) throws Exception {
-        String code = input.trim();
-        if (code.startsWith("https://")) {
-            String fragment = URI.create(code).getFragment();
-            code = fragment != null && fragment.startsWith("pair=") ? fragment.substring(5) : "";
-        }
-        if (code.matches("[a-f0-9]{64}")) return code;
-        code = code.toUpperCase(Locale.ROOT).replaceAll("[\\s-]", "");
-        if (!code.matches("[0-9A-HJKMNP-TV-Z]{12}"))
-            throw new IOException("Digite os 12 caracteres do convite gerado no computador da loja.");
-        return json(ORIGIN + "/api/invite/redeem", null, new JSONObject().put("code", code)).getString("token");
+    static String login(String password) throws Exception {
+        if (password.trim().length() < 6) throw new IOException("Digite a senha da loja.");
+        return json(ORIGIN + "/api/login", null, new JSONObject().put("password", password)).getString("token");
     }
 
     static JSONObject events(String token) throws Exception { return json(ORIGIN + "/api/events", token, null); }
@@ -61,8 +52,9 @@ final class VigiaApi {
             }
             int status = connection.getResponseCode();
             if (status >= 400 && status < 500)
-                throw new IOException(status == 401 || status == 404
-                    ? "Acesso inválido ou convite vencido." : "Confira o código ou tente novamente.");
+                throw new IOException(status == 429 ? "Muitas tentativas. Aguarde alguns minutos."
+                    : status == 401 && token == null ? "Senha incorreta."
+                    : status == 401 || status == 404 ? "Este celular não tem mais acesso à loja." : "Tente novamente.");
             if (status != 200) throw new IOException("O serviço está indisponível agora.");
             try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096];

@@ -4,25 +4,25 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
-import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.content.pm.*;
+import android.content.res.*;
 import android.graphics.Bitmap;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
+import android.net.*;
 import android.os.*;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.format.DateUtils;
+import android.text.method.PasswordTransformationMethod;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
 import java.text.DateFormat;
-import java.util.Date;
+import java.util.*;
 import java.util.concurrent.*;
 
-public final class MainActivity extends Activity implements AndroidUpdate.Listener {
-    private static final int BG = 0xff11141b, CARD = 0xff1c222d, FG = 0xfff0f3f7;
-    private static final int MUTED = 0xffaab4c5, GREEN = 0xffa8ecc8;
+public final class MainActivity extends Activity implements AndroidUpdate.Listener, LiveFeed.Listener {
+    private static final String CAMERA = "camera";
+    private static final int LIVE = 0, ARRIVALS = 1, OPTIONS = 2;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService photoWorker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -30,13 +30,29 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         @Override public void run() { refresh(); main.postDelayed(this, 20000); }
     };
     private SharedPreferences prefs;
-    private LinearLayout content, history;
-    private TextView status, alertStatus, feedback, entryTotal, countingPeriod;
+    private FrameLayout root, pages;
+    private final View[] screens = new View[3];
+    private final LinearLayout[] tabs = new LinearLayout[3];
+    private int screen = LIVE;
+    private LinearLayout history, cameraChips, liveColumn;
+    private TextView status, alertStatus, feedback, today, lastArrival, total, liveTitle;
     private Button alertButton, update;
     private boolean fetching, resumed, waitingInstallPermission;
     private AndroidUpdate updater;
     private TextView updateStatus;
     private AlertDialog arrivalPhoto;
+    private final Map<String, Bitmap> photos = new HashMap<>();
+    private final Set<String> loadingPhotos = new HashSet<>();
+    private JSONObject latestEvents;
+
+    private LiveStage stage;
+    private LiveFeed feed;
+    private JSONArray cameras = new JSONArray();
+    private int camera;
+    private boolean fullScreen, chosenToWatch;
+    private final Runnable noPicture = () -> {
+        if (feed != null && stage != null) stage.message("Sem imagem desta câmera", "Aguardando o computador da loja enviar o vídeo.", false);
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -44,6 +60,8 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         AlertService.channels(this);
         updater = AndroidUpdate.get(this);
         waitingInstallPermission = state != null && state.getBoolean("installPermission");
+        camera = prefs.getInt(CAMERA, 0);
+        if (state != null) screen = state.getInt("screen");
         render();
         updater.check(false);
     }
@@ -62,148 +80,386 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
             startForegroundService(new Intent(this, AlertService.class));
         main.removeCallbacks(autoRefresh);
         main.post(autoRefresh);
+        if (screen == LIVE) openLive();
     }
     @Override public void onPause() {
         resumed = false;
+        stopLive();
         if (arrivalPhoto != null) arrivalPhoto.dismiss();
         updater.detach(this);
         main.removeCallbacks(autoRefresh);
         super.onPause();
     }
-    @Override public void onSaveInstanceState(Bundle state) { state.putBoolean("installPermission",waitingInstallPermission); super.onSaveInstanceState(state); }
+    @Override public void onSaveInstanceState(Bundle state) { state.putBoolean("installPermission", waitingInstallPermission); state.putInt("screen", screen); super.onSaveInstanceState(state); }
     @Override public void onDestroy() { worker.shutdownNow(); photoWorker.shutdownNow(); super.onDestroy(); }
 
     private void render() {
+        stopLive();
         String token = prefs.getString(AlertService.TOKEN, null);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
-        content = column();
-        content.setPadding(dp(21), dp(24), dp(21), dp(24));
-        scroll.addView(content);
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.BASE);
+        LinearLayout frame = Ui.column(this);
+        pages = new FrameLayout(this);
+        frame.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                content.setPadding(dp(21) + bars.left, dp(24) + bars.top, dp(21) + bars.right, dp(24) + bars.bottom);
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                if (fullScreen) root.setPadding(0, 0, 0, 0);
+                else root.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             }
             return insets;
         });
-        setContentView(scroll);
         alertButton = null;
         history = null;
+        status = null;
+        stage = null;
+        feedback = Ui.text(this, "", 14, Ui.MUTED, false);
+        feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        feedback.setVisibility(View.GONE);
+        updateStatus = Ui.text(this, "", 14, Ui.MUTED, false);
+        update = Ui.button(this, "Verificar atualização", false);
+        update.setOnClickListener(view -> { if (updater.ready) installUpdate(); else updater.check(true); });
 
-        LinearLayout brand = new LinearLayout(this);
-        brand.setGravity(Gravity.CENTER_VERTICAL);
+        if (token == null) pages.addView(linkScreen());
+        else {
+            screens[LIVE] = liveScreen();
+            screens[ARRIVALS] = arrivalsScreen();
+            screens[OPTIONS] = optionsScreen();
+            for (View page : screens) pages.addView(page);
+            LinearLayout navigation = new LinearLayout(this);
+            navigation.setPadding(dp(8), dp(6), dp(8), dp(6));
+            navigation.setBackgroundColor(Ui.CARD);
+            tab(navigation, LIVE, "Ao vivo", R.drawable.ic_camera);
+            tab(navigation, ARRIVALS, "Chegadas", R.drawable.ic_people);
+            tab(navigation, OPTIONS, "Ajustes", R.drawable.ic_settings);
+            frame.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
+            updateAlertState();
+        }
+        updateChanged();
+        setContentView(root);
+        if (token != null) select(screen);
+        if (latestEvents != null && token != null) showEvents(latestEvents);
+    }
+
+    private void tab(LinearLayout navigation, int index, String label, int icon) {
+        LinearLayout tab = Ui.column(this);
+        tab.setGravity(Gravity.CENTER);
+        tab.setBackground(Ui.ripple(this, 0, 14));
+        tab.setPadding(0, dp(7), 0, dp(7));
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        tab.addView(image, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        TextView text = Ui.text(this, label, 12, Ui.MUTED, true);
+        text.setGravity(Gravity.CENTER);
+        Ui.add(tab, text, 3);
+        tab.setOnClickListener(view -> select(index));
+        tab.setMinimumHeight(dp(56));
+        tabs[index] = tab;
+        navigation.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private void select(int index) {
+        screen = index;
+        for (int i = 0; i < 3; i++) {
+            screens[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            tabs[i].setSelected(i == index);
+            int color = i == index ? Ui.SOFT : Ui.MUTED;
+            ((ImageView) tabs[i].getChildAt(0)).setImageTintList(ColorStateList.valueOf(color));
+            ((TextView) tabs[i].getChildAt(1)).setTextColor(color);
+        }
+        if (index != LIVE) stopLive();
+        else if (resumed) openLive();
+    }
+
+    private ScrollView page(LinearLayout content) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        int side = Math.max(dp(18), (getResources().getDisplayMetrics().widthPixels - dp(620)) / 2);
+        content.setPadding(side, dp(20), side, dp(24));
+        scroll.addView(content);
+        return scroll;
+    }
+
+    private View linkScreen() {
+        LinearLayout content = Ui.column(this);
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ic_vigia);
-        brand.addView(icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView name = text("Vigia Local", 19, FG, true);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-2, -2);
-        nameParams.leftMargin = dp(12);
-        brand.addView(name, nameParams);
-        add(content, brand, 0);
-
-        add(content, text(token == null ? "VINCULAR APARELHO" : "MONITORAMENTO DA LOJA", 11, GREEN, true), 28);
-        add(content, text(token == null ? "Conecte sua loja" : "Entrada da loja", 32, FG, true), 6);
-        add(content, text(token == null ? "Use o código de convite mostrado no Vigia Local do computador."
-            : "Acompanhe as entradas contadas no computador e os avisos neste celular.", 15, MUTED, false), 7);
-        feedback = text("", 14, MUTED, false);
-
-        if (token == null) {
-            LinearLayout card = card();
-            add(content, card, 20);
-            add(card, text("Código de convite", 15, FG, true), 0);
-            EditText input = new EditText(this);
-            input.setSingleLine();
-            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-            input.setTextColor(FG);
-            input.setHintTextColor(MUTED);
-            input.setHint("Ex.: 7K3M-9T6Q-2H4R");
-            input.setPadding(dp(12), dp(9), dp(12), dp(9));
-            input.setBackground(round(BG, 10));
-            add(card, input, 9);
-            Button link = button("Vincular aparelho", true);
-            add(card, link, 13);
-            link.setOnClickListener(view -> bind(input.getText().toString(), link));
-        } else {
-            LinearLayout live = card();
-            add(content, live, 20);
-            add(live, text("ESTADO DA LOJA", 11, GREEN, true), 0);
-            status = text("Consultando computador da loja…", 17, FG, true);
-            add(live, status, 7);
-            LinearLayout counts = card();
-            add(content, counts, 11);
-            add(counts, text("ENTRADAS REGISTRADAS", 11, GREEN, true), 0);
-            entryTotal = text("—", 32, FG, true);
-            add(counts, entryTotal, 7);
-            countingPeriod = text("", 13, MUTED, false);
-            add(counts, countingPeriod, 5);
-            add(counts, text("Cada entrada é registrada. Os avisos de chegada têm intervalo mínimo de 20 segundos, sem reduzir a contagem. Configure a linha e o sentido no Windows.", 14, MUTED, false), 8);
-            LinearLayout alerts = card();
-            add(content, alerts, 11);
-            add(alerts, text("Notificações", 18, FG, true), 0);
-            alertStatus = text("", 14, MUTED, false);
-            add(alerts, alertStatus, 6);
-            alertButton = button("Ativar avisos", true);
-            add(alerts, alertButton, 12);
-            alertButton.setOnClickListener(view -> toggleAlerts());
-            Button system = button("Configurações de som", false);
-            add(alerts, system, 8);
-            system.setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
-            updateAlertState();
-
-            LinearLayout events = card();
-            add(content, events, 11);
-            add(events, text("Notificações e entradas recentes", 18, FG, true), 0);
-            add(events, text("As imagens das passagens ficam disponíveis por até 10 minutos.", 13, MUTED, false), 5);
-            history = column();
-            add(events, history, 4);
-            add(history, text("Carregando histórico…", 14, MUTED, false), 9);
-            Button unlink = button("Desvincular aparelho", false);
-            add(content, unlink, 12);
-            unlink.setOnClickListener(view -> new AlertDialog.Builder(this)
-                .setTitle("Desvincular a loja?").setMessage("O celular deixa de receber os avisos. Você pode vinculá-lo novamente com um convite.")
-                .setNegativeButton("Cancelar", null).setPositiveButton("Desvincular", (dialog, which) -> {
-                    stopService(new Intent(this, AlertService.class));
-                    prefs.edit().remove(AlertService.TOKEN).remove(AlertService.CURSOR).remove(AlertService.ENABLED).apply();
-                    render();
-                }).show());
-        }
-        add(content, feedback, 10);
-        updateStatus = text("", 13, MUTED, false);
-        add(content, updateStatus, 10);
-        update = button("Verificar atualização", false);
-        add(content, update, 8);
-        update.setOnClickListener(view -> {
-            if (updater.ready) installUpdate(); else updater.check(true);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(56), dp(56));
+        iconParams.topMargin = dp(28);
+        content.addView(icon, iconParams);
+        Ui.add(content, Ui.text(this, "Conecte sua loja", 28, Ui.INK, true), 22);
+        Ui.add(content, Ui.text(this, "Digite a senha da loja. Ela é criada no Vigia do computador, em Equipe e avisos.", 15, Ui.MUTED, false), 8);
+        LinearLayout card = Ui.card(this);
+        Ui.add(content, card, 24);
+        TextView label = Ui.text(this, "Senha da loja", 14, Ui.MUTED, false);
+        Ui.add(card, label, 0);
+        EditText input = new EditText(this);
+        input.setId(View.generateViewId());
+        label.setLabelFor(input.getId());
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setTextColor(Ui.INK);
+        input.setMinHeight(dp(50));
+        input.setPadding(dp(14), 0, dp(14), 0);
+        input.setBackground(Ui.round(this, Ui.BASE, 12));
+        Ui.add(card, input, 8);
+        CheckBox show = new CheckBox(this);
+        show.setText("Mostrar senha");
+        show.setTextSize(14);
+        show.setTextColor(Ui.MUTED);
+        show.setButtonTintList(ColorStateList.valueOf(Ui.SOFT));
+        show.setMinHeight(dp(48));
+        show.setOnCheckedChangeListener((view, visible) -> {
+            input.setTransformationMethod(visible ? null : PasswordTransformationMethod.getInstance());
+            input.setSelection(input.length());
         });
-        updateChanged();
-        add(content, text("Versão " + version(), 12, MUTED, false), 12);
+        Ui.add(card, show, 4);
+        Button link = Ui.button(this, "Entrar", true);
+        Ui.add(card, link, 6);
+        link.setOnClickListener(view -> bind(input.getText().toString(), link));
+        Ui.add(content, feedback, 14);
+        Ui.add(content, updateStatus, 28);
+        Ui.add(content, update, 8);
+        Ui.add(content, Ui.text(this, "Versão " + version(), 13, Ui.MUTED, false), 14);
+        return page(content);
+    }
+
+    private View liveScreen() {
+        liveColumn = Ui.column(this);
+        liveTitle = Ui.text(this, "Entrada da loja", 26, Ui.INK, true);
+        Ui.add(liveColumn, liveTitle, 0);
+        status = Ui.text(this, "Consultando o computador da loja…", 14, Ui.MUTED, false);
+        Ui.add(liveColumn, status, 3);
+        stage = new LiveStage(this, () -> { chosenToWatch = true; startLive(); }, () -> setFullScreen(!fullScreen));
+        Ui.add(liveColumn, stage, 16);
+        HorizontalScrollView strip = new HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        cameraChips = new LinearLayout(this);
+        strip.addView(cameraChips);
+        Ui.add(liveColumn, strip, 12);
+        showCameras();
+
+        LinearLayout summary = Ui.card(this);
+        Ui.add(liveColumn, summary, 16);
+        Ui.add(summary, Ui.text(this, "Chegadas hoje", 15, Ui.INK, true), 0);
+        today = Ui.text(this, "—", 40, Ui.INK, true);
+        Ui.add(summary, today, 2);
+        lastArrival = Ui.text(this, "", 14, Ui.MUTED, false);
+        Ui.add(summary, lastArrival, 0);
+        Button all = Ui.button(this, "Ver chegadas", false);
+        all.setOnClickListener(view -> select(ARRIVALS));
+        Ui.add(summary, all, 14);
+        return page(liveColumn);
+    }
+
+    private View arrivalsScreen() {
+        LinearLayout content = Ui.column(this);
+        Ui.add(content, Ui.text(this, "Chegadas", 26, Ui.INK, true), 0);
+        total = Ui.text(this, "", 14, Ui.MUTED, false);
+        Ui.add(content, total, 3);
+        history = Ui.column(this);
+        Ui.add(content, history, 12);
+        Ui.add(history, Ui.text(this, "Carregando…", 14, Ui.MUTED, false), 8);
+        return page(content);
+    }
+
+    private View optionsScreen() {
+        LinearLayout content = Ui.column(this);
+        Ui.add(content, Ui.text(this, "Ajustes", 26, Ui.INK, true), 0);
+        LinearLayout alerts = Ui.card(this);
+        Ui.add(content, alerts, 18);
+        Ui.add(alerts, Ui.text(this, "Avisos de chegada", 17, Ui.INK, true), 0);
+        alertStatus = Ui.text(this, "", 14, Ui.MUTED, false);
+        Ui.add(alerts, alertStatus, 6);
+        alertButton = Ui.button(this, "Ativar avisos", true);
+        Ui.add(alerts, alertButton, 14);
+        alertButton.setOnClickListener(view -> toggleAlerts());
+        Button system = Ui.button(this, "Som e notificações", false);
+        Ui.add(alerts, system, 8);
+        system.setOnClickListener(view -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        Ui.add(alerts, feedback, 8);
+
+        LinearLayout updates = Ui.card(this);
+        Ui.add(content, updates, 12);
+        Ui.add(updates, Ui.text(this, "Atualizações", 17, Ui.INK, true), 0);
+        Ui.add(updates, Ui.text(this, "Versão " + version(), 14, Ui.MUTED, false), 6);
+        Ui.add(updates, updateStatus, 2);
+        Ui.add(updates, update, 14);
+
+        Button unlink = Ui.button(this, "Desvincular este celular", false);
+        Ui.add(content, unlink, 20);
+        unlink.setOnClickListener(view -> new AlertDialog.Builder(this)
+            .setTitle("Desvincular a loja?").setMessage("O celular deixa de receber os avisos e de ver as câmeras. Para voltar, digite a senha da loja.")
+            .setNegativeButton("Cancelar", null).setPositiveButton("Desvincular", (dialog, which) -> {
+                stopService(new Intent(this, AlertService.class));
+                prefs.edit().remove(AlertService.TOKEN).remove(AlertService.CURSOR).remove(AlertService.ENABLED).remove(CAMERA).apply();
+                latestEvents = null;
+                photos.clear();
+                cameras = new JSONArray();
+                camera = 0;
+                screen = LIVE;
+                render();
+            }).show());
+        return page(content);
+    }
+
+    // Starts by itself on Wi-Fi. On mobile data it waits for a tap, because video uses the data plan.
+    private void openLive() {
+        if (stage == null || feed != null) return;
+        ConnectivityManager network = getSystemService(ConnectivityManager.class);
+        if (chosenToWatch || !network.isActiveNetworkMetered()) startLive();
+        else stage.message("", "Você está nos dados móveis. O vídeo usa cerca de 12 MB por minuto.", true);
+    }
+
+    private void startLive() {
+        String token = prefs.getString(AlertService.TOKEN, null);
+        if (token == null || !resumed || feed != null) return;
+        stage.message("Conectando…", "", false);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        feed = new LiveFeed(token, camera, this);
+    }
+
+    private void stopLive() {
+        if (fullScreen) setFullScreen(false);
+        main.removeCallbacks(noPicture);
+        if (feed != null) feed.stop();
+        feed = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (stage != null) stage.message("", "", true);
+    }
+
+    @Override public void liveState(boolean online, JSONArray shared, int selected) {
+        if (stage == null) return;
+        cameras = shared;
+        if (shared.length() > 0) camera = selected;
+        showCameras();
+        main.removeCallbacks(noPicture);
+        if (!online && latestEvents != null && !latestEvents.optBoolean("online"))
+            stage.message("Computador da loja sem conexão", "O vídeo volta quando o Vigia do computador estiver ligado e com internet.", false);
+        else if (!online || shared.length() == 0)
+            stage.message("Câmera não liberada", "No Vigia do computador, abra Equipe e avisos e ligue Permitir ver a câmera no celular.", false);
+        else {
+            stage.message("Abrindo a câmera…", "", false);
+            main.postDelayed(noPicture, 10000);
+        }
+    }
+
+    @Override public void livePicture(Bitmap picture, int from) {
+        if (stage == null || from != camera) return;
+        main.removeCallbacks(noPicture);
+        main.postDelayed(noPicture, 6000);
+        stage.show(picture);
+    }
+
+    @Override public void liveLost(int code) {
+        if (stage == null) return;
+        main.removeCallbacks(noPicture);
+        if (code == 429) stage.message("Muitos celulares assistindo", "Tentando novamente em instantes.", false);
+        else if (code == 401 || code == 404) stage.message("Acesso inválido", "Desvincule este celular em Ajustes e entre com a senha da loja.", false);
+        else stage.message("Reconectando…", "Confira a internet do celular.", false);
+    }
+
+    private void showCameras() {
+        cameraChips.removeAllViews();
+        String name = "Entrada da loja";
+        for (int i = 0; i < cameras.length(); i++) {
+            JSONObject item = cameras.optJSONObject(i);
+            if (item == null) continue;
+            int id = item.optInt("id");
+            if (id == camera) name = item.optString("name");
+            if (cameras.length() == 1) continue;
+            Button chip = Ui.button(this, item.optString("name"), id == camera);
+            chip.setSelected(id == camera);
+            chip.setOnClickListener(view -> watch(id));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(48));
+            params.rightMargin = dp(8);
+            cameraChips.addView(chip, params);
+        }
+        liveTitle.setText(name);
+        stage.name(name);
+    }
+
+    private void watch(int id) {
+        if (id == camera) return;
+        camera = id;
+        prefs.edit().putInt(CAMERA, id).apply();
+        showCameras();
+        if (feed == null) { chosenToWatch = true; startLive(); }
+        else {
+            stage.message("Abrindo a câmera…", "", false);
+            feed.watch(id);
+        }
+    }
+
+    private void setFullScreen(boolean enabled) {
+        if (fullScreen == enabled || stage == null) return;
+        fullScreen = enabled;
+        ((ViewGroup) stage.getParent()).removeView(stage);
+        stage.setFull(enabled);
+        if (enabled) root.addView(stage, new FrameLayout.LayoutParams(-1, -1));
+        else {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.topMargin = dp(16);
+            liveColumn.addView(stage, 2, params);
+        }
+        setRequestedOrientation(enabled ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars != null) {
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if (enabled) bars.hide(WindowInsets.Type.systemBars()); else bars.show(WindowInsets.Type.systemBars());
+            }
+        } else getWindow().getDecorView().setSystemUiVisibility(enabled
+            ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+        root.requestApplyInsets();
+    }
+
+    @Override public void onBackPressed() {
+        if (fullScreen) setFullScreen(false);
+        else if (prefs.getString(AlertService.TOKEN, null) != null && screen != LIVE) select(LIVE);
+        else super.onBackPressed();
+    }
+
+    @Override public void onConfigurationChanged(Configuration changed) {
+        super.onConfigurationChanged(changed);
+        if (prefs.getString(AlertService.TOKEN, null) == null) return;
+        int side = Math.max(dp(18), (getResources().getDisplayMetrics().widthPixels - dp(620)) / 2);
+        for (View page : screens) {
+            View content = ((ScrollView) page).getChildAt(0);
+            content.setPadding(side, content.getPaddingTop(), side, content.getPaddingBottom());
+        }
     }
 
     private void bind(String input, Button link) {
         link.setEnabled(false);
-        feedback.setText("Vinculando…");
+        tell("Entrando…");
         worker.execute(() -> {
             try {
-                String token = VigiaApi.pair(input);
+                String token = VigiaApi.login(input);
                 JSONObject result = VigiaApi.events(token);
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     prefs.edit().putString(AlertService.TOKEN, token).apply();
+                    latestEvents = result;
                     render();
-                    showEvents(result);
+                    select(LIVE);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
-                    feedback.setText(e instanceof java.io.IOException && e.getMessage() != null &&
-                        !e.getMessage().contains("https") ? e.getMessage() : "Não foi possível vincular. Confira o código e a internet.");
+                    tell(e instanceof java.io.IOException && e.getMessage() != null &&
+                        !e.getMessage().contains("https") ? e.getMessage() : "Não foi possível vincular. Confira a senha e a internet.");
                     link.setEnabled(true);
                 });
             }
         });
+    }
+
+    private void tell(String message) {
+        feedback.setText(message);
+        feedback.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void refresh() {
@@ -218,59 +474,113 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
                 });
             } catch (Exception ignored) {
                 runOnUiThread(() -> {
-                    if (!isDestroyed() && status != null) status.setText("Não foi possível consultar a loja.");
+                    if (!isDestroyed() && status != null) status.setText("Sem conexão com o serviço. Tentando novamente.");
                 });
             } finally { runOnUiThread(() -> fetching = false); }
         });
     }
 
     private void showEvents(JSONObject result) {
+        latestEvents = result;
         if (history == null) return;
-        status.setText(result.optBoolean("online") ? "Computador da loja online" : "Computador da loja offline");
-        entryTotal.setText(result.has("totalEntries") ? Long.toString(result.optLong("totalEntries")) : "—");
+        status.setText(result.optBoolean("online") ? "Vigiando a entrada agora" : "O computador da loja está desligado ou sem internet.");
         long since = result.optLong("countingSince");
-        countingPeriod.setText(since > 0 ? "Contagem desde " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(since)) : "Aguardando o serviço atualizado.");
-        history.removeAllViews();
+        total.setText(since > 0 ? result.optLong("totalEntries") + " entradas desde " + DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(since)) : "");
         JSONArray events = result.optJSONArray("events");
-        if (events == null || events.length() == 0) {
-            add(history, text("Nenhum aviso por enquanto.", 14, MUTED, false), 10);
-            return;
-        }
-        for (int index = 0; index < Math.min(20, events.length()); index++) {
+        int length = events == null ? 0 : events.length(), people = 0;
+        boolean allToday = length > 0;
+        JSONObject last = null;
+        history.removeAllViews();
+        String group = null;
+        Set<String> valid = new HashSet<>();
+        for (int index = 0; index < length; index++) {
             JSONObject event = events.optJSONObject(index);
             if (event == null) continue;
-            String title = "test".equals(event.optString("kind")) ? "Aviso de teste"
-                : ArrivalVoice.message(Math.max(1, event.optInt("people", 1)))
-                    + (event.optBoolean("notified", true) ? " · com aviso" : " · sem novo aviso");
-            String when = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(event.optLong("time")));
-            add(history, text(title + "  ·  " + when, 14, FG, false), 10);
-            long expiresAt = event.optLong("time") + VigiaApi.PHOTO_LIFETIME_MS;
-            if (event.optBoolean("hasThumbnail") && expiresAt > System.currentTimeMillis()) {
-                String id = event.optString("id");
-                Button photo = button("Ver imagem da passagem", false);
-                add(history, photo, 5);
-                photo.setOnClickListener(view -> showArrivalPhoto(id, expiresAt));
+            long time = event.optLong("time");
+            boolean test = "test".equals(event.optString("kind"));
+            if (!DateUtils.isToday(time)) allToday = false;
+            else if (!test) people += Math.max(1, event.optInt("people", 1));
+            if (!test && last == null) last = event;
+            String day = DateUtils.isToday(time) ? "Hoje" : DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS) ? "Ontem"
+                : DateFormat.getDateInstance(DateFormat.LONG).format(new Date(time));
+            if (!day.equals(group)) {
+                Ui.add(history, Ui.text(this, day, 15, Ui.MUTED, true), group == null ? 6 : 22);
+                group = day;
             }
+            Ui.add(history, arrivalRow(event, test, valid), 8);
         }
+        photos.keySet().retainAll(valid);
+        // The service returns the latest 60; a full page of today means there may be more.
+        today.setText(people + (allToday && length >= 60 ? "+" : ""));
+        lastArrival.setText(last == null ? "Ninguém entrou ainda." : "Última: " + (System.currentTimeMillis() - last.optLong("time") < DateUtils.MINUTE_IN_MILLIS ? "agora"
+            : DateUtils.getRelativeTimeSpanString(last.optLong("time"), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)));
+        if (length == 0) Ui.add(history, Ui.text(this, "Quando alguém entrar na loja, aparece aqui.", 15, Ui.MUTED, false), 8);
+    }
+
+    private View arrivalRow(JSONObject event, boolean test, Set<String> valid) {
+        long time = event.optLong("time"), expiresAt = time + VigiaApi.PHOTO_LIFETIME_MS;
+        String id = event.optString("id");
+        int people = Math.max(1, event.optInt("people", 1));
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        row.setPadding(dp(16), dp(10), dp(16), dp(10));
+        boolean photo = event.optBoolean("hasThumbnail") && expiresAt > System.currentTimeMillis();
+        row.setBackground(photo ? Ui.ripple(this, Ui.CARD, 16) : Ui.round(this, Ui.CARD, 16));
+        if (photo) {
+            valid.add(id);
+            ImageView image = new ImageView(this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setBackground(Ui.round(this, Ui.RAISED, 10));
+            image.setClipToOutline(true);
+            image.setTag(id);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(96), dp(58));
+            params.rightMargin = dp(14);
+            row.addView(image, params);
+            loadPhoto(id, image);
+            row.setContentDescription((people == 1 ? "1 pessoa" : people + " pessoas") + ", " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time)) + ". Ver foto.");
+            row.setOnClickListener(view -> showArrivalPhoto(id, expiresAt));
+        }
+        TextView title = Ui.text(this, test ? "Aviso de teste" : people == 1 ? "1 pessoa" : people + " pessoas", 16, test ? Ui.MUTED : Ui.INK, true);
+        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(Ui.text(this, DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time)), 15, Ui.MUTED, false));
+        return row;
+    }
+
+    private void loadPhoto(String id, ImageView image) {
+        Bitmap ready = photos.get(id);
+        if (ready != null) { image.setImageBitmap(ready); return; }
+        String token = prefs.getString(AlertService.TOKEN, null);
+        if (token == null || !loadingPhotos.add(id)) return;
+        photoWorker.execute(() -> {
+            Bitmap bitmap = VigiaApi.thumbnail(id, token);
+            main.post(() -> {
+                loadingPhotos.remove(id);
+                if (bitmap == null || isDestroyed() || !token.equals(prefs.getString(AlertService.TOKEN, null))) return;
+                photos.put(id, bitmap);
+                ImageView current = history == null ? null : history.findViewWithTag(id);
+                if (current != null) current.setImageBitmap(bitmap);
+            });
+        });
     }
 
     private void showArrivalPhoto(String id, long expiresAt) {
         String token = prefs.getString(AlertService.TOKEN, null);
         long remaining = expiresAt - System.currentTimeMillis();
         if (token == null || !resumed || remaining <= 0) {
-            feedback.setText("A imagem desta passagem expirou.");
+            tell("A imagem desta passagem expirou.");
             return;
         }
-        LinearLayout body = column();
+        LinearLayout body = Ui.column(this);
         body.setPadding(dp(20), dp(12), dp(20), dp(12));
-        TextView message = text("Carregando imagem…", 14, MUTED, false);
+        TextView message = Ui.text(this, "Carregando imagem…", 14, Ui.MUTED, false);
         ImageView image = new ImageView(this);
         image.setAdjustViewBounds(true);
         image.setContentDescription("Imagem da câmera no momento da entrada");
-        add(body, message, 0);
-        add(body, image, 8);
+        Ui.add(body, message, 0);
+        Ui.add(body, image, 8);
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("Imagem da passagem").setView(body).setPositiveButton("Fechar", null).create();
+            .setTitle("Foto da chegada").setView(body).setPositiveButton("Fechar", null).create();
         Runnable expire = () -> {
             image.setImageDrawable(null);
             message.setText("A imagem desta passagem expirou.");
@@ -303,9 +613,10 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
 
     private void updateAlertState() {
         boolean active = enabled() && permissionGranted();
+        alertButton.setBackground(Ui.ripple(this, active ? Ui.RAISED : Ui.ACCENT, 12));
         alertButton.setText(active ? "Pausar avisos" : "Ativar avisos");
-        alertStatus.setText(active ? "Ativo. O Vigia continua buscando avisos em segundo plano." :
-            "Ative para receber avisos mesmo quando a tela do Vigia estiver fechada.");
+        alertStatus.setText(active ? "Ligados. O celular avisa mesmo com o app fechado." :
+            "Desligados. Ative para saber quando alguém entrar, mesmo com o app fechado.");
     }
 
     private void toggleAlerts() {
@@ -322,7 +633,7 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         super.onRequestPermissionsResult(request, permissions, results);
         if (request != 10 || isDestroyed()) return;
         if (permissionGranted()) enableAlerts();
-        else feedback.setText("Permita as notificações em Configurações de som para ativar os avisos.");
+        else tell("Permita as notificações em Configurações de som para ativar os avisos.");
     }
 
     private void enableAlerts() {
@@ -331,10 +642,10 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
             .putLong(AlertService.CURSOR, System.currentTimeMillis()).apply();
         try {
             startForegroundService(new Intent(this, AlertService.class));
-            feedback.setText("Para confirmar a entrega, use Enviar aviso de teste no Windows.");
+            tell("Para confirmar a entrega, use Enviar aviso de teste no Windows.");
         } catch (RuntimeException e) {
             prefs.edit().putBoolean(AlertService.ENABLED, false).apply();
-            feedback.setText("O Android não conseguiu iniciar os avisos. Tente novamente com o app aberto.");
+            tell("O Android não conseguiu iniciar os avisos. Tente novamente com o app aberto.");
         }
         updateAlertState();
     }
@@ -373,21 +684,5 @@ public final class MainActivity extends Activity implements AndroidUpdate.Listen
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (PackageManager.NameNotFoundException e) { return ""; }
     }
-    private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
-    private LinearLayout column() { LinearLayout layout = new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); return layout; }
-    private LinearLayout card() { LinearLayout layout = column(); layout.setPadding(dp(15), dp(15), dp(15), dp(15)); layout.setBackground(round(CARD, 14)); return layout; }
-    private void add(LinearLayout parent, View child, int margin) { LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.topMargin = dp(margin); parent.addView(child, params); }
-    private TextView text(String value, int size, int color, boolean bold) {
-        TextView view = new TextView(this); view.setText(value); view.setTextSize(size); view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return view;
-    }
-    private Button button(String value, boolean primary) {
-        Button button = new Button(this); button.setAllCaps(false); button.setText(value);
-        button.setTextColor(primary ? 0xff10251b : FG); button.setBackground(round(primary ? GREEN : 0xff2b3544, 9));
-        button.setMinHeight(dp(46)); button.setPadding(dp(12), 0, dp(12), 0); return button;
-    }
-    private GradientDrawable round(int color, int radius) {
-        GradientDrawable shape = new GradientDrawable(); shape.setColor(color); shape.setCornerRadius(dp(radius)); return shape;
-    }
+    private int dp(int value) { return Ui.dp(this, value); }
 }

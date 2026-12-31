@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
@@ -78,8 +79,10 @@ public partial class MainWindow : Window
         IncludeThumbnail.IsChecked = settings.IncludeThumbnail;
         Camera.SettingsChanged += value =>
         {
+            bool sameCamera = settings.Camera?.Channel == value.Channel;
             settings = settings with { Camera = value };
             Save();
+            if (!sameCamera || live is null) UpdateLiveShare();
         };
         Camera.Arrival += async entry =>
         {
@@ -96,6 +99,7 @@ public partial class MainWindow : Window
         };
         using (var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
             StartWithWindows.IsChecked = run?.GetValue("VigiaLocal") is string;
+        Camera.EntrancePicture += (channel, jpeg) => live?.Offer(channel, jpeg);
         UpdateLinkedState();
         heartbeat.Tick += async (_, _) => await Ping();
         updateTimer.Tick += async (_, _) => await CheckUpdate(false);
@@ -368,6 +372,7 @@ public partial class MainWindow : Window
         arrivalNotice?.Close();
         arrivalAudio.Dispose();
         Camera.Stop();
+        live?.Dispose();
         heartbeat.Stop();
         updateTimer.Stop();
         tray.Visible = false;
@@ -407,24 +412,89 @@ public partial class MainWindow : Window
     {
         bool linked = settings.Writer is not null;
         EnrollmentPanel.Visibility = linked ? Visibility.Collapsed : Visibility.Visible;
-        CopyButton.Visibility = TestButton.Visibility = linked ? Visibility.Visible : Visibility.Collapsed;
-        CloudStatus.Text = linked ? "Loja vinculada. Gere um código para convidar a equipe." : "Loja ainda não vinculada";
+        PasswordPanel.Visibility = PasswordButton.Visibility = TestButton.Visibility = linked ? Visibility.Visible : Visibility.Collapsed;
+        PasswordButton.Content = settings.PasswordSet ? "Trocar senha" : "Salvar senha";
+        CloudStatus.Text = linked ? settings.PasswordSet ? "Senha definida. A equipe entra no celular com ela." : "Crie a senha que a equipe vai usar para entrar no celular." : "Loja ainda não vinculada";
+        UpdateLiveShare();
     }
 
-    private async void Copy_Click(object sender, RoutedEventArgs e)
+    private volatile LiveShare? live;
+
+    private void LiveOnPhone_Click(object sender, RoutedEventArgs e)
+    {
+        settings = settings with { LiveOnPhone = LiveOnPhone.IsChecked == true };
+        Save();
+        UpdateLiveShare();
+    }
+
+    // Restarts the connection so the phones always see exactly the cameras allowed here.
+    private void UpdateLiveShare()
+    {
+        live?.Dispose();
+        live = null;
+        var available = Camera.AvailableCameras();
+        var entrance = Camera.EntranceChannel;
+        bool ready = settings.Writer is not null && entrance is not null;
+        LiveOnPhone.IsEnabled = ready;
+        LiveOnPhone.IsChecked = ready && settings.LiveOnPhone;
+        int[] chosen = settings.LiveCameras ?? (entrance is { } first ? [first] : []);
+        bool sameOptions = LiveCameraOptions.Children.OfType<CheckBox>().Select(option => option.Tag).SequenceEqual(available.Cast<object>());
+        if (sameOptions)
+            foreach (CheckBox option in LiveCameraOptions.Children) option.IsChecked = chosen.Contains(((LiveCamera)option.Tag).Id);
+        else LiveCameraOptions.Children.Clear();
+        LiveCameraOptions.Visibility = ready && settings.LiveOnPhone ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var camera in sameOptions ? [] : available)
+        {
+            var option = new CheckBox { Content = camera.Name, Tag = camera, IsChecked = chosen.Contains(camera.Id), Margin = new Thickness(0, 8, 0, 0) };
+            option.Click += (_, _) =>
+            {
+                var current = settings.LiveCameras ?? (Camera.EntranceChannel is { } own ? [own] : []);
+                settings = settings with { LiveCameras = option.IsChecked == true ? [.. current.Union([camera.Id])] : [.. current.Except([camera.Id])] };
+                Save();
+                UpdateLiveShare();
+            };
+            LiveCameraOptions.Children.Add(option);
+        }
+        var shared = available.Where(camera => chosen.Contains(camera.Id)).ToArray();
+        if (ready && settings.LiveOnPhone && shared.Length > 0)
+        {
+            var share = new LiveShare(settings.Writer!, shared, entrance!.Value, Camera.PhoneEndpoint);
+            share.Changed += () => Dispatcher.BeginInvoke(() => { if (live == share) ShowLiveState(); });
+            live = share;
+        }
+        ShowLiveState();
+    }
+
+    private void ShowLiveState()
+    {
+        LiveStatus.Text = settings.Writer is null ? "Vincule a loja para usar a câmera no celular."
+            : Camera.EntranceChannel is null ? "Conecte a câmera da entrada primeiro."
+            : !settings.LiveOnPhone ? "Desligado. Nenhum vídeo sai deste computador."
+            : live is null ? "Escolha ao menos uma câmera."
+            : !live.Online ? "Conectando ao serviço…"
+            : live.Viewers switch { 0 => "Pronto. Ninguém assistindo agora.", 1 => "1 celular assistindo agora.", int count => $"{count} celulares assistindo agora." };
+        SidebarPrivacy.Text = live is not { Online: true } ? "O vídeo fica neste computador."
+            : live.Viewers switch { 0 => "Câmera liberada no celular.", 1 => "1 celular assistindo.", int count => $"{count} celulares assistindo." };
+    }
+
+    private async void Password_Click(object sender, RoutedEventArgs e)
     {
         if (settings.Writer is null) return;
-        CopyButton.IsEnabled = false;
+        string password = StorePassword.Text.Trim();
+        if (password.Length < 6) { CloudStatus.Text = "Use uma senha com 6 letras ou números ou mais."; return; }
+        PasswordButton.IsEnabled = false;
         try
         {
-            string invite = await CloudRelay.Invite(settings.Writer);
-            InviteCodeLabel.Text = invite;
-            InviteCodeLabel.Visibility = Visibility.Visible;
-            Clipboard.SetText(invite);
-            CloudStatus.Text = "Código copiado. Use no celular em até 7 dias.";
+            await CloudRelay.SetPassword(settings.Writer, password);
+            settings = settings with { PasswordSet = true };
+            Save();
+            StorePassword.Clear();
+            UpdateLinkedState();
+            CloudStatus.Text = "Senha salva. Use-a para entrar no celular.";
         }
-        catch { CloudStatus.Text = "Não foi possível copiar o código. Tente novamente."; }
-        finally { CopyButton.IsEnabled = true; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict) { CloudStatus.Text = "Escolha outra senha."; }
+        catch { CloudStatus.Text = "Não foi possível salvar a senha. Confira a internet e tente de novo."; }
+        finally { PasswordButton.IsEnabled = true; }
     }
 
     private async void Test_Click(object sender, RoutedEventArgs e)

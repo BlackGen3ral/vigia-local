@@ -1,10 +1,15 @@
 <resources>
     <style name="VigiaTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#11141B</item>
-        <item name="android:statusBarColor">#11141B</item>
-        <item name="android:navigationBarColor">#11141B</item>
+        <item name="android:windowBackground">#101114</item>
+        <item name="android:statusBarColor">#101114</item>
+        <item name="android:navigationBarColor">#101114</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:colorAccent">#A8ECC8</item>
-    </style>
+        <item name="android:colorAccent">#5B95FF</item>
+      <item name="android:alertDialogTheme">@style/VigiaDialog</item>
+  </style>
+  <style name="VigiaDialog" parent="android:Theme.Material.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/dialog</item>
+    <item name="android:colorAccent">#5B95FF</item>
+  </style>
 </resources>

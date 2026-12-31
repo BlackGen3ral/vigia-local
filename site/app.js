@@ -1,6 +1,5 @@
 const byId = id => document.getElementById(id);
 const tokenPattern = /^(?:[a-f0-9]{64}|v1\.[a-f0-9]{64}\.[a-f0-9]{64})$/;
-const invitePattern = /^[0-9A-HJKMNP-TV-Z]{12}$/;
 const fragment = new URLSearchParams(location.hash.slice(1));
 const pairFromLink = fragment.get("pair");
 const previewFromLink = fragment.get("photo");
@@ -82,9 +81,7 @@ async function pair(value) {
   let token = value.trim();
   try { token = new URLSearchParams(new URL(token).hash.slice(1)).get("pair") || ""; } catch {}
   if (!tokenPattern.test(token)) {
-    const invite = token.toUpperCase().replace(/[\s-]/g, "");
-    if (!invitePattern.test(invite)) throw new Error("Digite os 12 caracteres do convite ou cole um link da loja.");
-    ({ token } = await api("invite/redeem", { token: "", method: "POST", data: { code: invite } }));
+    ({ token } = await api("login", { token: "", method: "POST", data: { password: value } }));
   }
   const result = await api("events", { token });
   code = token;

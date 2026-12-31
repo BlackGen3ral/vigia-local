@@ -45,17 +45,20 @@
      <TextBlock Text="Compartilhe o acesso com quem deve acompanhar a entrada." Style="{StaticResource Help}" Margin="0,0,0,24"/>
      <Border Style="{StaticResource Section}">
       <StackPanel>
-       <TextBlock Text="Convite da loja" Style="{StaticResource SectionTitle}"/>
+       <TextBlock Text="Acesso da equipe" Style="{StaticResource SectionTitle}"/>
        <StackPanel x:Name="EnrollmentPanel" Margin="0,13,0,0">
         <TextBlock Text="Chave de instalação" Style="{StaticResource FieldLabel}"/>
         <PasswordBox x:Name="Enrollment" Width="360" HorizontalAlignment="Left" AutomationProperties.Name="Chave de instalação"/>
         <Button x:Name="ActivateButton" Content="Vincular esta loja" Click="Activate_Click" HorizontalAlignment="Left" Margin="0,10,0,0"/>
        </StackPanel>
+       <StackPanel x:Name="PasswordPanel" Visibility="Collapsed" Margin="0,13,0,0">
+        <TextBlock Text="Senha da loja" Style="{StaticResource FieldLabel}"/>
+        <TextBox x:Name="StorePassword" Width="360" MaxLength="64" HorizontalAlignment="Left" AutomationProperties.Name="Senha da loja"/>
+       </StackPanel>
        <WrapPanel Margin="0,13,0,0">
-        <Button x:Name="CopyButton" Content="Copiar código de convite" Click="Copy_Click" Visibility="Collapsed" Margin="0,0,8,6"/>
+        <Button x:Name="PasswordButton" Content="Salvar senha" Click="Password_Click" Visibility="Collapsed" Margin="0,0,8,6"/>
         <Button x:Name="TestButton" Content="Enviar aviso de teste" Click="Test_Click" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Margin="0,0,0,6"/>
        </WrapPanel>
-       <TextBlock x:Name="InviteCodeLabel" Visibility="Collapsed" FontFamily="{StaticResource Display}" FontSize="28" Foreground="{StaticResource AccentSoft}" Margin="0,9,0,0"/>
        <TextBlock x:Name="CloudStatus" Text="Loja ainda não vinculada" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
        <CheckBox x:Name="IncludeThumbnail" Content="Incluir imagem da câmera nos avisos" Click="Thumbnail_Click" Margin="0,15,0,6"/>
        <TextBlock Text="Envia uma miniatura de até 24 KB por chegada. O link da imagem expira em 10 minutos." Style="{StaticResource Help}"/>
@@ -63,8 +66,17 @@
      </Border>
      <Border Style="{StaticResource Section}">
       <StackPanel>
+       <TextBlock Text="Câmera ao vivo no celular" Style="{StaticResource SectionTitle}"/>
+       <TextBlock Text="Quem tem o app Android vinculado à loja poderá assistir às câmeras escolhidas, de qualquer lugar. O vídeo só sai deste computador enquanto alguém assiste e não fica gravado." Style="{StaticResource Help}" Margin="0,8,0,0"/>
+       <CheckBox x:Name="LiveOnPhone" Content="Permitir ver a câmera no celular" Click="LiveOnPhone_Click" Margin="0,15,0,0"/>
+       <StackPanel x:Name="LiveCameraOptions" Margin="52,6,0,0" Visibility="Collapsed"/>
+       <TextBlock x:Name="LiveStatus" Style="{StaticResource Help}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Section}">
+      <StackPanel>
        <TextBlock Text="No celular" Style="{StaticResource SectionTitle}"/>
-       <TextBlock Text="Abra vigia-local.pages.dev, toque em Abrir painel e informe o código. Depois, ative os avisos neste aparelho." Style="{StaticResource Help}" Margin="0,8,0,0"/>
+       <TextBlock Text="Abra vigia-local.pages.dev, toque em Abrir painel e digite a senha da loja. Depois, ative os avisos neste aparelho." Style="{StaticResource Help}" Margin="0,8,0,0"/>
       </StackPanel>
      </Border>
     </StackPanel>

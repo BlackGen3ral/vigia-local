@@ -12,13 +12,10 @@ internal static class CloudRelay
 
     public static string NewWriter() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
-    public static async Task<string> Invite(string writer)
+    public static async Task SetPassword(string writer, string password)
     {
-        using var response = await Post("invite", writer);
-        var invite = await response.Content.ReadFromJsonAsync<InviteResponse>();
-        return invite?.Code ?? throw new InvalidOperationException("Código não recebido.");
+        using var response = await Post("password", writer, new { password });
     }
-    private sealed record InviteResponse(string Code);
 
     public static Task Activate(string writer, string enrollment) => Send("activate", writer, enrollment: enrollment);
     public static Task Heartbeat(string writer) => Send("heartbeat", writer);

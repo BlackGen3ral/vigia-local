@@ -1,10 +1,9 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
+export { LiveRoom } from "./live.js";
+export { StoreAccess } from "./access.js";
 
 const encoder = new TextEncoder();
 const tokenPattern = /^[a-f0-9]{64}$/;
-const inviteAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const invitePattern = /^[0-9A-HJKMNP-TV-Z]{12}$/;
-const inviteLifetime = 7 * 86400000;
 const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const error = (message, status) => json({ error: message }, status);
 
@@ -34,37 +33,42 @@ async function hash(value) {
     byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function viewerSignature(store, env) {
+async function sign(text, env) {
   const key = await crypto.subtle.importKey("raw", encoder.encode(env.ENROLL_KEY),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode("vigia-viewer-v1:" + store));
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(text));
   return Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function redeemInvite(request, env) {
+const viewerSignature = (store, env) => sign("vigia-viewer-v1:" + store, env);
+
+// Phones often capitalize the first letter, so capitals make no difference.
+async function readPassword(request, env) {
   let data;
-  try { data = await body(request); } catch { return error("Convite inválido.", 400); }
-  const code = typeof data?.code === "string" ? data.code.toUpperCase().replace(/[\s-]/g, "") : "";
-  if (!invitePattern.test(code)) return error("Digite os 12 caracteres do convite.", 400);
-  const record = await env.DB.prepare("SELECT store FROM invite_codes WHERE code_hash = ? AND expires_at > ?")
-    .bind(await hash("invite:" + code), Date.now()).first();
-  if (!record) return error("Convite inválido ou vencido. Peça outro código à loja.", 404);
-  return json({ token: "v1." + record.store + "." + await viewerSignature(record.store, env) });
+  try { data = await body(request); } catch { return null; }
+  const password = typeof data?.password === "string" ? data.password.trim().normalize("NFC").toLowerCase() : "";
+  return password.length >= 6 && password.length <= 64 ? sign("vigia-password-v1:" + password, env) : null;
 }
 
-async function createInvite(token, store, now, env) {
-  const period = Math.floor(now / inviteLifetime);
-  const digest = await hash(`vigia-invite-v1:${period}:${token}`);
-  const code = Array.from({ length: 12 }, (_, index) =>
-    inviteAlphabet[parseInt(digest.slice(index * 2, index * 2 + 2), 16) & 31]).join("");
-  const codeHash = await hash("invite:" + code);
-  const expiresAt = now + inviteLifetime;
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM invite_codes WHERE store = ? AND expires_at <= ?").bind(store, now),
-    env.DB.prepare("INSERT INTO invite_codes(code_hash, store, expires_at) VALUES(?, ?, ?) ON CONFLICT(code_hash) DO UPDATE SET expires_at=excluded.expires_at WHERE store=excluded.store")
-      .bind(codeHash, store, expiresAt)
-  ]);
-  return json({ code: code.match(/.{4}/g).join("-") });
+async function access(env, data) {
+  const gate = env.ACCESS.get(env.ACCESS.idFromName("stores"));
+  return (await gate.fetch("https://access/", { method: "POST", body: JSON.stringify(data) })).json();
+}
+
+async function login(request, env) {
+  const password = await readPassword(request, env);
+  if (!password) return error("Digite a senha da loja, com 6 letras ou números ou mais.", 400);
+  const from = await sign("vigia-address-v1:" + (request.headers.get("CF-Connecting-IP") ?? ""), env);
+  const { store, blocked } = await access(env, { password, from });
+  if (blocked) return error("Muitas tentativas. Aguarde alguns minutos e tente de novo.", 429);
+  if (!store) return error("Senha incorreta.", 401);
+  return json({ token: "v1." + store + "." + await viewerSignature(store, env) });
+}
+
+async function setPassword(request, store, env) {
+  const password = await readPassword(request, env);
+  if (!password) return error("Use de 6 a 64 letras ou números.", 400);
+  return (await access(env, { store, password })).taken ? error("Escolha outra senha.", 409) : json({ ok: true });
 }
 
 function sameSecret(a, b) {
@@ -154,10 +158,12 @@ async function api(request, env, ctx) {
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" }
     });
   }
-  if (path === "/api/invite/redeem" && method === "POST") return redeemInvite(request, env);
+  if (path === "/api/login" && method === "POST") return login(request, env);
+  if (path === "/api/invite/redeem" || path === "/api/invite") return error("O convite foi trocado pela senha da loja. Atualize o Vigia.", 410);
   const token = request.headers.get("Authorization")?.match(/^Bearer ([a-z0-9.]{64,132})$/)?.[1];
   if (!token) return error("Código de acesso necessário.", 401);
-  const writer = method === "POST" && ["/api/activate", "/api/events", "/api/heartbeat", "/api/invite"].includes(path);
+  const writer = method === "POST" && ["/api/activate", "/api/events", "/api/heartbeat", "/api/password"].includes(path) ||
+    method === "GET" && path === "/api/live/host";
   let store;
   if (tokenPattern.test(token)) {
     const reader = writer ? await hash("read:" + token) : token;
@@ -176,7 +182,13 @@ async function api(request, env, ctx) {
   const record = await env.DB.prepare("SELECT last_seen,total_entries,counting_since FROM stores WHERE id = ?").bind(store).first();
   if (!record) return error("Esta loja ainda não foi vinculada.", 404);
   const now = Date.now();
-  if (writer && path === "/api/invite") return createInvite(token, store, now, env);
+  if (writer && path === "/api/password") return setPassword(request, store, env);
+  if (method === "GET" && ["/api/live/host", "/api/live/watch"].includes(path)) {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return error("Conexão ao vivo esperada.", 426);
+    const camera = Number(new URL(request.url).searchParams.get("camera")) || 0;
+    const room = env.LIVE.get(env.LIVE.idFromName(store));
+    return room.fetch(new Request(`https://live${writer ? "/host" : "/watch?camera=" + camera}`, request));
+  }
   if (writer && path === "/api/heartbeat") {
     if (now - record.last_seen >= 15_000)
       await env.DB.prepare("UPDATE stores SET last_seen = ? WHERE id = ?").bind(now, store).run();

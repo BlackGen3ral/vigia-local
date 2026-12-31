@@ -24,7 +24,8 @@ internal static class Program
         CameraFeed.Recording = Path.GetFullPath(args[0]);
         MainWindow.Quiet = true;
         var line = new EntryLine(.33, .4106666666666667, .648, .37333333333333335);
-        new LocalSettings(Camera: new CameraSettings("10.255.255.1", "554", "1", "teste", "teste", null, line)).Save();
+        new LocalSettings(Camera: new CameraSettings("10.255.255.1", "554", "1", "teste", "teste", null, line), Writer: args.Contains("--linked") ? new string('a', 64) : null, LiveOnPhone: true, LiveCameras: [1, 4]).Save();
+        LiveShare.Origin = "ws://127.0.0.1:9";
 
         var app = new App();
         app.InitializeComponent();
@@ -34,6 +35,12 @@ internal static class Program
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var used = process.TotalProcessorTime;
         var camera = (CameraView)window.FindName("Camera");
+        if (args.Contains("--linked"))
+        {
+            window.ShowPage(1);
+            Capture("12-celular", 1240, 960);
+            return 0;
+        }
         if (empty)
         {
             Until(() => ((TextBlock)camera.FindName("SignalLabel")).Text == "Ao vivo", 10);

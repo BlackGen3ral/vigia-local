@@ -44,6 +44,8 @@ public partial class CameraView : UserControl
     internal event RoutedEventHandler? TestRequested;
     internal bool PreferGrid { get; private set; }
     internal volatile bool IncludeThumbnail;
+    // Every entrance picture, for the phones watching live. Raised on the camera thread.
+    internal event Action<int, byte[]>? EntrancePicture;
     internal System.Windows.Media.ImageSource? CurrentPreview => Preview.Source;
 
     public CameraView()
@@ -69,6 +71,20 @@ public partial class CameraView : UserControl
         line = settings.Line is { Valid: true } ? settings.Line : null;
         ShowSelectedZone();
     }
+
+    internal int? EntranceChannel => int.TryParse(activeSettings?.Channel, out int entrance) ? entrance : null;
+
+    internal LiveCamera[] AvailableCameras()
+    {
+        if (EntranceChannel is not { } entrance) return [];
+        var cameras = HouseCameras.Select((name, index) => new LiveCamera(index + 1, name)).ToList();
+        if (entrance > HouseCameras.Length) cameras.Insert(0, new LiveCamera(entrance, "Entrada da loja"));
+        return [.. cameras];
+    }
+
+    // Only while the recorder answers, so another camera never competes with the entrance for the connection.
+    internal string? PhoneEndpoint(int channel) => hasVideo && activeSettings is { } camera
+        ? CameraFeed.PreviewEndpoint(camera.Host, camera.Port, channel.ToString(), camera.Login, camera.Password) : null;
 
     internal void Resume() => Connect_Click(this, new RoutedEventArgs());
 
@@ -528,6 +544,7 @@ public partial class CameraView : UserControl
                                 });
                             }
                             Interlocked.Exchange(ref latest, frame);
+                            EntrancePicture?.Invoke(int.Parse(candidate.Channel), frame.Jpeg);
                         }, arrivals.Enqueue, current.Token), current.Token);
                     }
                     catch (Exception ex) when (ex is OpenCvSharp.OpenCVException or IOException or InvalidOperationException)

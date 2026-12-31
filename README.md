@@ -1,13 +1,13 @@
 # Vigia Local
 
-Monitoramento de entrada para lojas, separado do Artho AI. O computador Windows recebe vídeo RTSP de um gravador na mesma rede, acompanha pessoas com identificadores temporários e conta o cruzamento de uma linha no sentido de entrada, sem reconhecimento facial. O [site e app instalável](https://vigia-local.pages.dev/) recebem eventos. Em **Equipe e avisos**, é possível optar por anexar uma miniatura JPEG de até 24 KB. O link da imagem expira em 10 minutos. O vídeo ao vivo e a senha da câmera ficam no PC.
+Monitoramento de entrada para lojas, separado do Artho AI. O computador Windows recebe vídeo RTSP de um gravador na mesma rede, acompanha pessoas com identificadores temporários e conta o cruzamento de uma linha no sentido de entrada, sem reconhecimento facial. O [site e app instalável](https://vigia-local.pages.dev/) recebem eventos. Em **Equipe e avisos**, é possível optar por anexar uma miniatura JPEG de até 24 KB. O link da imagem expira em 10 minutos. A senha da câmera fica no PC. O vídeo também, a menos que você libere a **Câmera ao vivo no celular**.
 
 ## Como usar
 
 1. Instale o [Vigia Local para Windows](https://github.com/BlackGen3ral/vigia-local/releases/latest).
 2. Informe IP local, porta, canal e credenciais do gravador. Ao conectar, mantenha a entrada vazia até a calibração terminar. Clique em **Marcar porta** (ou **Ajustar linha da porta**) e arraste uma linha sobre o piso da porta; depois, **Concluir**. A seta indica a entrada: use **Inverter direção** para apontá-la para dentro da loja. A área antiga é preservada, mas é preciso desenhar a linha para ativar a nova contagem.
-3. Vincule a loja com a chave de instalação entregue pelo administrador do serviço. Use **Copiar código de convite** para autorizar quem deve receber avisos. O código de 12 caracteres permite vincular novos aparelhos por 7 dias. Compartilhe apenas com a equipe.
-4. Abra o painel em vigia-local.pages.dev e informe o código. No Android, [baixe o APK assinado](https://vigia-local.pages.dev/api/android/apk/latest), abra o Vigia Local e digite o código. No iPhone, use **Adicionar à Tela de Início** no Safari. Ative os avisos e use **Enviar aviso de teste** no Windows.
+3. Vincule a loja com a chave de instalação entregue pelo administrador do serviço. Em **Equipe e avisos**, crie a **Senha da loja**. Quem tem a senha entra pelo celular; compartilhe apenas com a equipe. Trocar a senha impede novas entradas com a antiga, mas não desconecta os celulares que já entraram. O serviço guarda só um código derivado da senha e bloqueia temporariamente depois de várias tentativas erradas.
+4. Abra o painel em vigia-local.pages.dev e informe a senha da loja. No Android, [baixe o APK assinado](https://vigia-local.pages.dev/api/android/apk/latest), abra o Vigia Local e digite a senha. No iPhone, use **Adicionar à Tela de Início** no Safari. Ative os avisos e use **Enviar aviso de teste** no Windows.
 5. Fechar a janela deixa o Vigia na bandeja. O PC e o gravador precisam ficar ligados. Você pode habilitar a inicialização com o Windows.
 
 A linha, a área anterior e as credenciais são protegidas pela conta do Windows neste PC. O painel remoto exibe os eventos recentes. Cada pessoa acompanhada que cruza a linha de fora para dentro gera um registro, inclusive em grupos e em intervalos menores que 20 segundos. O intervalo de 20 segundos controla apenas os avisos sonoros e remotos; o histórico e o total continuam contando. O Android e o painel mostram também entradas sem novo aviso. O total começa com a migração 005, sem reconstruir eventos antigos descartados; os registros anteriores permanecem disponíveis. O acompanhamento é geométrico, tolera breves falhas e não usa reconhecimento facial. Oclusões, cruzamentos entre pessoas e reconexões podem afetar a precisão; pessoas já dentro da loja ao iniciar não geram entrada. A precisão depende da posição da câmera, do tamanho das pessoas e da iluminação.
@@ -15,6 +15,14 @@ A linha, a área anterior e as credenciais são protegidas pela conta do Windows
 ## Android nativo
 
 O aplicativo é instalado por APK no Android 8 ou mais recente. Ative os avisos no app e permita as notificações. Um serviço visível na barra de notificações consulta as chegadas em segundo plano a cada 25 segundos quando o Android permite acesso à rede. Após reiniciar o celular ou atualizar o aplicativo, o Vigia tenta retomar os avisos se estiverem ativados e autorizados. Se o Android restringir a inicialização em segundo plano, reabra o aplicativo. O som segue o canal Chegadas e testes.
+
+## Câmera ao vivo no celular
+
+Vem desligada. No Windows, abra **Equipe e avisos**, ligue **Permitir ver a câmera no celular** e escolha as câmeras. Todo celular vinculado à loja pelo app Android passa a poder assistir a elas, inclusive os vinculados antes. O app começa sozinho no Wi-Fi e pede um toque nos dados móveis (cerca de 12 MB por minuto).
+
+O PC abre uma conexão de saída para o serviço (`/api/live/host`) e o app se conecta em `/api/live/watch`; não é preciso abrir portas no roteador. As imagens JPEG, de até 640 pixels de largura, passam pela memória de um Durable Object (`live.js`) por TLS, sem gravação, e só são enviadas enquanto alguém assiste. Não há criptografia de ponta a ponta. O limite é de 6 celulares ao mesmo tempo. O PC mostra quantos estão assistindo.
+
+`node --test tests/live.test.js` executa o serviço localmente. `tests/Live` envia uma gravação a esse serviço e `tests/android/LiveSocketTest.java` a recebe com o código do app. `scripts/check-android.sh` compila o app sem Gradle e gera um APK de teste, instalado ao lado do oficial.
 
 ## Publicação
 
